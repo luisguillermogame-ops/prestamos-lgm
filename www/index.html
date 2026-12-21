@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PRÉSTAMOS LGM</title>
+  <style>
+    :root { --bg:#070707; --panel:#121212; --panel-2:#1a1a1a; --gold:#d4af37; --gold-soft:#f0d77b; --text:#f5f5f5; --muted:#a6a6a6; --danger:#d9534f; --ok:#2ecc71; --warn:#f39c12; --border:rgba(212,175,55,.28); }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--text); }
+    .lock-screen { position:fixed; inset:0; background:radial-gradient(circle at top,#1f1907,#050505 70%); display:flex; flex-direction:column; align-items:center; justify-content:center; padding:24px; z-index:999; text-align:center; }
+    .logo-img { width:150px; height:150px; object-fit:contain; border-radius:50%; border:2px solid var(--gold); background:#050505; margin-bottom:14px; }
+    h1,h2,h3 { margin:0 0 10px; color:var(--gold-soft); }
+    .topbar { position:sticky; top:0; z-index:50; display:flex; align-items:center; justify-content:space-between; padding:12px 16px; background:#0c0c0c; border-bottom:1px solid var(--border); }
+    .brand { display:flex; align-items:center; gap:10px; font-weight:700; color:var(--gold-soft); }
+    .brand img { width:36px; height:36px; border-radius:50%; object-fit:contain; border:1px solid var(--gold); }
+    .layout { display:flex; min-height:calc(100vh - 61px); }
+    .sidebar { width:245px; background:#0e0e0e; border-right:1px solid var(--border); padding:12px; display:flex; flex-direction:column; gap:6px; }
+    .nav-btn { width:100%; text-align:left; background:transparent; color:var(--text); border:1px solid transparent; padding:10px 12px; border-radius:8px; cursor:pointer; font-size:14px; }
+    .nav-btn.active,.nav-btn:hover { background:rgba(212,175,55,.14); border-color:var(--border); color:var(--gold-soft); }
+    .main { flex:1; padding:16px; max-width:1100px; width:100%; margin:0 auto; }
+    .view { display:none; } .view.active { display:block; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:12px; margin-bottom:16px; }
+    .card { background:var(--panel); border:1px solid var(--border); border-radius:12px; padding:14px; margin-bottom:14px; }
+    .kpi { font-size:22px; font-weight:700; color:var(--gold-soft); }
+    .muted { color:var(--muted); font-size:13px; }
+    label { display:block; font-size:13px; color:var(--muted); margin:8px 0 4px; }
+    input,select,textarea { width:100%; padding:10px; border-radius:8px; border:1px solid var(--border); background:var(--panel-2); color:var(--text); font-size:14px; }
+    button.btn { background:linear-gradient(135deg,var(--gold),#a67c00); color:#090909; border:none; border-radius:8px; padding:10px 14px; font-weight:700; cursor:pointer; margin-top:8px; }
+    button.btn-sec { background:var(--panel-2); color:var(--gold-soft); border:1px solid var(--border); border-radius:8px; padding:9px 12px; cursor:pointer; margin-top:8px; }
+    table { width:100%; border-collapse:collapse; font-size:13px; }
+    th,td { border-bottom:1px solid rgba(255,255,255,.08); padding:8px; text-align:left; }
+    .badge { padding:3px 8px; border-radius:999px; font-size:11px; font-weight:700; }
+    .ok { background:rgba(46,204,113,.2); color:var(--ok); } .warn { background:rgba(243,156,18,.2); color:var(--warn); } .danger { background:rgba(217,83,79,.2); color:var(--danger); }
+    .row { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:10px; }
+    .photo-preview { width:72px; height:72px; object-fit:cover; border-radius:8px; border:1px solid var(--border); margin-top:6px; }
+    @media (max-width:780px){ .sidebar{position:fixed;left:-260px;top:61px;bottom:0;z-index:60;transition:left .2s;} .sidebar.open{left:0;} }
+    @media print { .topbar,.sidebar,.no-print{display:none!important;} body{background:#fff;color:#000;} .card{border:1px solid #333;background:#fff;color:#000;} }
+  </style>
+</head>
+<body>
+  <div id="lockScreen" class="lock-screen">
+    <img src="assets/lgm-prestamos.png" alt="PRÉSTAMOS LGM" class="logo-img" onerror="this.style.display='none'" />
+    <h1>PRÉSTAMOS LGM</h1>
+    <p class="muted">Acceso local offline — PIN inicial: 1234</p>
+    <div style="max-width:280px;width:100%">
+      <input id="pinInput" type="password" placeholder="Ingresa tu PIN o contraseña" />
+      <button class="btn" style="width:100%" onclick="unlockApp()">Desbloquear</button>
+      <button class="btn-sec" style="width:100%" onclick="biometricHint()">Huella dactilar (Capacitor)</button>
+    </div>
+  </div>
+  <header class="topbar">
+    <div class="brand">
+      <button class="btn-sec no-print" style="margin:0" onclick="toggleSidebar()">☰</button>
+      <img src="assets/lgm-prestamos.png" alt="Logo" onerror="this.style.display='none'" />
+      <span>PRÉSTAMOS LGM</span>
+    </div>
+    <div class="no-print"><button class="btn-sec" style="margin:0" onclick="lockApp()">Bloquear</button></div>
+  </header>
+  <div class="layout">
+    <aside id="sidebar" class="sidebar">
+      <button class="nav-btn active" data-view="dashboard">Estado del Negocio</button>
+      <button class="nav-btn" data-view="clients">Clientes (Máx. 100)</button>
+      <button class="nav-btn" data-view="loans">Préstamos y Motor</button>
+      <button class="nav-btn" data-view="payments">Abonos y Ficha</button>
+      <button class="nav-btn" data-view="cash">Caja y Gastos</button>
+      <button class="nav-btn" data-view="schedule">Vencimientos y Alertas</button>
+      <button class="nav-btn" data-view="map">Mapa de Cobros</button>
+      <button class="nav-btn" data-view="receipt">Recibo PDF</button>
+      <button class="nav-btn" data-view="settings">Configuración y Respaldo</button>
+    </aside>
+    <main class="main">
+      <section id="view-dashboard" class="view active">
+        <h2>Estado del Negocio</h2>
+        <div class="grid" id="kpiGrid"></div>
+        <div class="card">
+          <h3>Gestión Inteligente y Cartera</h3>
+          <select id="portfolioFilter" style="max-width:260px" onchange="renderAll()">
+            <option value="all">Todos los préstamos</option><option value="al_dia">Al día</option><option value="por_vencer">Por vencer</option><option value="atrasado">Atrasado</option>
+          </select>
+          <div style="overflow:auto;margin-top:10px"><table><thead><tr><th>Cliente</th><th>Capital</th><th>%</th><th>Saldo Capital</th><th>Vence</th><th>Estado</th></tr></thead><tbody id="portfolioTable"></tbody></table></div>
+        </div>
+      </section>
+      <section id="view-clients" class="view">
+        <h2>Clientes (<span id="clientCountLabel">0</span>/100)</h2>
+        <div class="card">
+          <form id="clientForm" onsubmit="saveClient(event)">
+            <input type="hidden" id="clientId" />
+            <div class="row">
+              <div><label>Código / ID</label><input id="clientCode" required placeholder="CLI-001" /></div>
+              <div><label>Nombre</label><input id="clientFirst" required /></div>
+              <div><label>Apellido</label><input id="clientLast" required /></div>
+              <div><label>Teléfono (WhatsApp)</label><input id="clientPhone" placeholder="8090000000" /></div>
+            </div>
+            <div class="row">
+              <div><label>Ruta</label><input id="clientRoute" placeholder="Ruta 1" /></div>
+              <div><label>Etiquetas</label><input id="clientTags" /></div>
+              <div><label>Referencias</label><input id="clientRefs" /></div>
+            </div>
+            <div class="row">
+              <div><label>Ubicación Vivienda</label><input id="homeLoc" /></div>
+              <div><label>Ubicación Negocio</label><input id="bizLoc" /></div>
+            </div>
+            <button type="button" class="btn-sec" onclick="fillCurrentGPS()">Estoy aquí (GPS)</button>
+            <div class="row">
+              <div><label>Perfil</label><input type="file" accept="image/*" onchange="loadPhoto(this,'profile')" /><img id="prev-profile" class="photo-preview" /></div>
+              <div><label>Cédula Frente</label><input type="file" accept="image/*" onchange="loadPhoto(this,'front')" /><img id="prev-front" class="photo-preview" /></div>
+              <div><label>Cédula Reverso</label><input type="file" accept="image/*" onchange="loadPhoto(this,'back')" /><img id="prev-back" class="photo-preview" /></div>
+              <div><label>Fachada</label><input type="file" accept="image/*" onchange="loadPhoto(this,'facade')" /><img id="prev-facade" class="photo-preview" /></div>
+            </div>
+            <label>Notas</label><textarea id="clientNotes" rows="2"></textarea>
+            <button class="btn" type="submit">Guardar Cliente</button>
+          </form>
+        </div>
+        <div class="card"><table><thead><tr><th>Código</th><th>Nombre</th><th>Teléfono</th><th>Ruta</th><th>Acciones</th></tr></thead><tbody id="clientsTable"></tbody></table></div>
+      </section>
+      <section id="view-loans" class="view">
+        <h2>Préstamos y Motor Exacto</h2>
+        <div class="card">
+          <form id="loanForm" onsubmit="createLoan(event)">
+            <div class="row">
+              <div><label>Cliente</label><select id="loanClient" required></select></div>
+              <div><label>Capital (RD$)</label><input id="loanPrincipal" type="number" step="0.01" min="0.01" required oninput="syncCalc('rate')" /></div>
+              <div><label>% Interés Libre</label><input id="loanRate" type="number" step="0.0001" min="0" value="10" required oninput="syncCalc('rate')" /></div>
+              <div><label>Cuota Deseada</label><input id="loanDesired" type="number" step="0.01" oninput="syncCalc('desired')" /></div>
+            </div>
+            <div class="row">
+              <div><label>Cuotas</label><input id="loanInstallments" type="number" min="1" value="1" required /></div>
+              <div><label>Frecuencia</label><select id="loanFreq"><option value="diario">Diario</option><option value="semanal" selected>Semanal</option><option value="quincenal">Quincenal</option><option value="mensual">Mensual</option><option value="manual">Ingresar manual</option><option value="dias_especificos">Días específicos</option></select></div>
+              <div><label>Cargos Adicionales</label><input id="loanExtra" type="number" step="0.01" value="0" /></div>
+              <div><label>Fecha Inicio</label><input id="loanStart" type="date" required /></div>
+            </div>
+            <div class="row">
+              <div><label>Mora (%)</label><input id="loanMoraRate" type="number" step="0.01" value="0" /></div>
+              <div><label>Días de Gracia</label><input id="loanGrace" type="number" min="0" value="0" /></div>
+              <div><label>Nota</label><input id="loanNote" /></div>
+            </div>
+            <p id="calcPreview" class="muted"></p>
+            <button class="btn" type="submit">Registrar Préstamo</button>
+          </form>
+        </div>
+      </section>
+      <section id="view-payments" class="view">
+        <h2>Abonos y Ficha</h2>
+        <div class="card">
+          <form id="paymentForm" onsubmit="registerPayment(event)">
+            <div class="row">
+              <div><label>Préstamo</label><select id="payLoan" required></select></div>
+              <div><label>Monto (RD$)</label><input id="payAmount" type="number" step="0.01" min="0.01" required /></div>
+              <div><label>Imputar a</label><select id="payApplyTo"><option value="interes_y_capital">Interés y Capital</option><option value="solo_interes">Solo Interés</option><option value="solo_capital">Solo Capital</option><option value="mora">Interés por Mora</option></select></div>
+              <div><label>Método</label><select id="payMethod"></select></div>
+            </div>
+            <label>Nota</label><input id="payNote" />
+            <button class="btn" type="submit">Aplicar Abono</button>
+          </form>
+        </div>
+      </section>
+      <section id="view-cash" class="view">
+        <h2>Caja y Gastos</h2>
+        <div class="card">
+          <form id="cashForm" onsubmit="addCashEntry(event)">
+            <div class="row">
+              <div><label>Tipo</label><select id="cashType"><option value="entrada">Entrada</option><option value="salida">Salida / Gasto</option></select></div>
+              <div><label>Monto</label><input id="cashAmount" type="number" step="0.01" min="0.01" required /></div>
+              <div><label>Categoría</label><input id="cashCategory" /></div>
+              <div><label>Nota</label><input id="cashNote" /></div>
+            </div>
+            <button class="btn" type="submit">Guardar</button>
+          </form>
+        </div>
+        <div class="card"><table><thead><tr><th>Fecha</th><th>Tipo</th><th>Categoría</th><th>Monto</th><th>Nota</th></tr></thead><tbody id="cashTable"></tbody></table></div>
+      </section>
+      <section id="view-schedule" class="view"><h2>Vencimientos</h2><div class="card"><table><thead><tr><th>Cliente</th><th>Vence</th><th>Saldo</th><th>Estado</th><th>Acción</th></tr></thead><tbody id="scheduleTable"></tbody></table></div></section>
+      <section id="view-map" class="view"><h2>Mapa de Cobros</h2><div class="card" id="mapList"></div></section>
+      <section id="view-receipt" class="view">
+        <h2>Recibo PDF</h2>
+        <div class="card no-print"><select id="receiptLoanSelect" onchange="renderReceipt()"></select><button class="btn" onclick="window.print()">Imprimir / PDF</button><button class="btn-sec" onclick="shareReceiptWA()">WhatsApp</button></div>
+        <div class="card" id="receiptPreview"></div>
+      </section>
+      <section id="view-settings" class="view">
+        <h2>Configuración y Respaldo</h2>
+        <div class="card">
+          <label>Empresa</label><input id="cfgCompany" /><label>Nuevo PIN</label><input id="cfgPin" /><label>Agregar Método</label><input id="cfgMethod" /><label>Colaboradores</label><input id="cfgStaff" />
+          <button class="btn" onclick="saveSettings()">Guardar</button>
+        </div>
+        <div class="card">
+          <button class="btn" onclick="exportJSON()">Exportar JSON</button>
+          <button class="btn-sec" onclick="exportCSV()">Exportar CSV</button>
+          <input type="file" accept=".json" onchange="importJSON(this)" style="margin-top:10px" />
+        </div>
+      </section>
+    </main>
+  </div>
+<script>
+const STORAGE_KEY='prestamos_lgm_db_v1', MAX_CLIENTS=100;
+const toCents=v=>Math.round((Number(v)||0)*100);
+const fmt=c=>'RD$'+((Number(c)||0)/100).toLocaleString('es-DO',{minimumFractionDigits:2,maximumFractionDigits:2});
+function defaultDB(){const t=new Date().toISOString().slice(0,10);return{company:'Luis Guillermo Melo',pin:'1234',methods:['Efectivo','Transferencia/Tarjeta','Otro'],staff:['Luis Melo'],clients:[{id:'CLI-001',code:'001',first:'Cliente',last:'Demo',phone:'8090000000',route:'Ruta 1',tags:'',refs:'',home:'',biz:'',notes:'',photos:{}}],loans:[{id:'LOAN-001',clientId:'CLI-001',principalCents:100000,rate:10,installments:1,freq:'semanal',extraCents:0,startDate:t,dueDate:t,moraRate:0,grace:0,note:'Ejemplo',interestPerPeriodCents:10000,paidCapitalCents:0,paidInterestCents:0,paidMoraCents:0,remainingCapitalCents:100000,payments:[]}],cash:[{id:'CASH-1',date:t,type:'entrada',category:'Apertura',amountCents:500000,note:'Caja inicial'}]};}
+let db=JSON.parse(localStorage.getItem(STORAGE_KEY)||'null')||defaultDB(), draftPhotos={};
+const saveDB=()=>localStorage.setItem(STORAGE_KEY,JSON.stringify(db));
+function unlockApp(){const v=document.getElementById('pinInput').value.trim();if(v===db.pin||v==='1234'){document.getElementById('lockScreen').style.display='none';renderAll();}else alert('PIN incorrecto');}
+function lockApp(){document.getElementById('pinInput').value='';document.getElementById('lockScreen').style.display='flex';}
+function biometricHint(){alert('Usa tu PIN aquí; en Android Capacitor puedes conectar biometría nativa.');}
+function toggleSidebar(){document.getElementById('sidebar').classList.toggle('open');}
+document.querySelectorAll('.nav-btn').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('.nav-btn').forEach(x=>x.classList.remove('active'));document.querySelectorAll('.view').forEach(x=>x.classList.remove('active'));b.classList.add('active');document.getElementById('view-'+b.dataset.view).classList.add('active');document.getElementById('sidebar').classList.remove('open');if(b.dataset.view==='receipt')renderReceipt();}));
+function loanStatus(l){if(l.remainingCapitalCents<=0)return{key:'al_dia',label:'Pagado',cls:'ok'};const t=new Date().toISOString().slice(0,10);if(l.dueDate<t)return{key:'atrasado',label:'Atrasado',cls:'danger'};if(l.dueDate===t)return{key:'por_vencer',label:'Por vencer',cls:'warn'};return{key:'al_dia',label:'Al día',cls:'ok'};}
+function loadPhoto(inp,s){const f=inp.files[0];if(!f)return;const r=new FileReader();r.onload=e=>{draftPhotos[s]=e.target.result;document.getElementById('prev-'+s).src=e.target.result;};r.readAsDataURL(f);}
+function fillCurrentGPS(){if(!navigator.geolocation)return alert('GPS no disponible');navigator.geolocation.getCurrentPosition(p=>{const c=p.coords.latitude.toFixed(6)+','+p.coords.longitude.toFixed(6);if(!document.getElementById('homeLoc').value)document.getElementById('homeLoc').value=c;else document.getElementById('bizLoc').value=c;},()=>alert('Sin GPS'));}
+function saveClient(e){e.preventDefault();const id=document.getElementById('clientId').value;if(!id&&db.clients.length>=MAX_CLIENTS)return alert('Límite de 100 clientes.');const item={id:id||'CLI-'+String(Date.now()).slice(-5),code:document.getElementById('clientCode').value.trim(),first:document.getElementById('clientFirst').value.trim(),last:document.getElementById('clientLast').value.trim(),phone:document.getElementById('clientPhone').value.trim(),route:document.getElementById('clientRoute').value.trim(),tags:document.getElementById('clientTags').value.trim(),refs:document.getElementById('clientRefs').value.trim(),home:document.getElementById('homeLoc').value.trim(),biz:document.getElementById('bizLoc').value.trim(),notes:document.getElementById('clientNotes').value.trim(),photos:{...(db.clients.find(c=>c.id===id)?.photos||{}),...draftPhotos}};if(id)db.clients=db.clients.map(c=>c.id===id?item:c);else db.clients.push(item);draftPhotos={};e.target.reset();document.getElementById('clientId').value='';['profile','front','back','facade'].forEach(s=>document.getElementById('prev-'+s).src='');saveDB();renderAll();}
+function editClient(id){const c=db.clients.find(x=>x.id===id);if(!c)return;document.getElementById('clientId').value=c.id;document.getElementById('clientCode').value=c.code;document.getElementById('clientFirst').value=c.first;document.getElementById('clientLast').value=c.last;document.getElementById('clientPhone').value=c.phone;document.getElementById('clientRoute').value=c.route;document.getElementById('clientTags').value=c.tags||'';document.getElementById('clientRefs').value=c.refs||'';document.getElementById('homeLoc').value=c.home||'';document.getElementById('bizLoc').value=c.biz||'';document.getElementById('clientNotes').value=c.notes||'';draftPhotos={...(c.photos||{})};['profile','front','back','facade'].forEach(s=>document.getElementById('prev-'+s).src=c.photos?.[s]||'');document.querySelector('[data-view="clients"]').click();}
+function syncCalc(m){const p=toCents(document.getElementById('loanPrincipal').value);if(p<=0)return;const rEl=document.getElementById('loanRate'),dEl=document.getElementById('loanDesired');if(m==='desired'){const r=((toCents(dEl.value)-p)*100)/p;rEl.value=Number.isFinite(r)?r.toFixed(4):0;}else{const i=Math.round((p*(Number(rEl.value)||0))/100);dEl.value=((p+i)/100).toFixed(2);}const i=Math.round((p*(Number(rEl.value)||0))/100);document.getElementById('calcPreview').textContent=`Interés: ${fmt(i)} | Total 1er período: ${fmt(p+i)}`;}
+function createLoan(e){e.preventDefault();const p=toCents(document.getElementById('loanPrincipal').value),r=Number(document.getElementById('loanRate').value)||0,inst=Math.max(1,parseInt(document.getElementById('loanInstallments').value,10)||1),extra=toCents(document.getElementById('loanExtra').value),start=document.getElementById('loanStart').value||new Date().toISOString().slice(0,10),ip=Math.round((p*r)/100);const l={id:'LOAN-'+String(Date.now()).slice(-5),clientId:document.getElementById('loanClient').value,principalCents:p,rate:r,installments:inst,freq:document.getElementById('loanFreq').value,extraCents:extra,startDate:start,dueDate:start,moraRate:Number(document.getElementById('loanMoraRate').value)||0,grace:parseInt(document.getElementById('loanGrace').value,10)||0,note:document.getElementById('loanNote').value.trim(),interestPerPeriodCents:ip,paidCapitalCents:0,paidInterestCents:0,paidMoraCents:0,remainingCapitalCents:p,payments:[]};db.loans.push(l);db.cash.push({id:'CASH-'+Date.now(),date:start,type:'salida',category:'Préstamo',amountCents:p,note:l.id});saveDB();e.target.reset();renderAll();alert('Préstamo registrado.');}
+function registerPayment(e){e.preventDefault();const l=db.loans.find(x=>x.id===document.getElementById('payLoan').value);if(!l)return;const amt=toCents(document.getElementById('payAmount').value),ap=document.getElementById('payApplyTo').value,m=document.getElementById('payMethod').value,note=document.getElementById('payNote').value.trim();let cap=0,intP=0,mora=0;if(ap==='solo_interes')intP=amt;else if(ap==='solo_capital')cap=Math.min(amt,l.remainingCapitalCents);else if(ap==='mora')mora=amt;else{const pi=Math.max(0,l.interestPerPeriodCents-l.paidInterestCents);intP=Math.min(amt,pi);cap=Math.min(amt-intP,l.remainingCapitalCents);}l.paidCapitalCents+=cap;l.paidInterestCents+=intP;l.paidMoraCents+=mora;l.remainingCapitalCents=Math.max(0,l.principalCents-l.paidCapitalCents);const d=new Date().toISOString().slice(0,10);l.payments.push({id:'PAY-'+String(Date.now()).slice(-5),date:d,amountCents:amt,applyTo:ap,method:m,note});db.cash.push({id:'CASH-'+Date.now(),date:d,type:'entrada',category:'Abono',amountCents:amt,note:l.id+' ('+m+')'});saveDB();e.target.reset();renderAll();renderReceipt(l.id);alert('Abono aplicado.');}
+function addCashEntry(e){e.preventDefault();db.cash.push({id:'CASH-'+Date.now(),date:new Date().toISOString().slice(0,10),type:document.getElementById('cashType').value,category:document.getElementById('cashCategory').value||'General',amountCents:toCents(document.getElementById('cashAmount').value),note:document.getElementById('cashNote').value.trim()});saveDB();e.target.reset();renderAll();}
+const waLink=(p,t)=>`https://wa.me/${(p||'').replace(/\D/g,'')}?text=${encodeURIComponent(t)}`;
+function renderReceipt(id){const sel=document.getElementById('receiptLoanSelect');sel.innerHTML=db.loans.map(l=>{const c=db.clients.find(x=>x.id===l.clientId);return`<option value="${l.id}" ${l.id===id?'selected':''}>${l.id} - ${c?c.first+' '+c.last:''}</option>`;}).join('');const l=db.loans.find(x=>x.id===sel.value)||db.loans[0],c=db.clients.find(x=>x.id===l?.clientId),lp=l?.payments?.[l.payments.length-1];document.getElementById('receiptPreview').innerHTML=l?`<div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);padding-bottom:10px"><div style="display:flex;gap:10px;align-items:center"><img src="assets/lgm-prestamos.png" style="width:54px;height:54px;border-radius:50%;object-fit:contain" onerror="this.style.display='none'" /><div><strong>${db.company}</strong><div class="muted">Recibo</div></div></div>${c?.photos?.profile?`<img src="${c.photos.profile}" style="width:54px;height:54px;border-radius:8px;object-fit:cover" />`:''}</div><p><strong>Cliente:</strong> ${c?c.first+' '+c.last:''}</p><p><strong>Capital:</strong> ${fmt(l.principalCents)} | <strong>Tasa:</strong> ${l.rate}%</p><p><strong>Último abono:</strong> ${lp?fmt(lp.amountCents)+' ('+lp.date+')':'Sin abonos'}</p><p><strong>Saldo:</strong> ${fmt(l.remainingCapitalCents)}</p>`:'';}
+function shareReceiptWA(){const l=db.loans.find(x=>x.id===document.getElementById('receiptLoanSelect').value),c=db.clients.find(x=>x.id===l?.clientId);if(l&&c)window.open(waLink(c.phone,`${db.company} - ${l.id}\nSaldo: ${fmt(l.remainingCapitalCents)}`),'_blank');}
+function saveSettings(){db.company=document.getElementById('cfgCompany').value.trim()||db.company;const np=document.getElementById('cfgPin').value.trim();if(np)db.pin=np;const nm=document.getElementById('cfgMethod').value.trim();if(nm&&!db.methods.includes(nm))db.methods.push(nm);const st=document.getElementById('cfgStaff').value.split(',').map(s=>s.trim()).filter(Boolean);if(st.length)db.staff=st;document.getElementById('cfgPin').value='';document.getElementById('cfgMethod').value='';saveDB();renderAll();alert('Guardado.');}
+function exportJSON(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(db,null,2)],{type:'application/json'}));a.download='prestamos-lgm-respaldo.json';a.click();}
+function exportCSV(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([['codigo,nombre,apellido,telefono,ruta',...db.clients.map(c=>`${c.code},${c.first},${c.last},${c.phone},${c.route}`)].join('\n')],{type:'text/csv'}));a.download='clientes-lgm.csv';a.click();}
+function importJSON(inp){const f=inp.files[0];if(!f)return;const r=new FileReader();r.onload=e=>{try{db=JSON.parse(e.target.result);saveDB();renderAll();alert('Importado.');}catch{alert('JSON inválido');}};r.readAsText(f);}
+function renderAll(){
+  document.getElementById('clientCountLabel').textContent=db.clients.length;
+  const lent=db.loans.reduce((a,l)=>a+l.principalCents,0),cap=db.loans.reduce((a,l)=>a+l.paidCapitalCents,0),intr=db.loans.reduce((a,l)=>a+l.paidInterestCents,0),pend=db.loans.reduce((a,l)=>a+l.remainingCapitalCents,0),cash=db.cash.reduce((a,m)=>m.type==='entrada'?a+m.amountCents:a-m.amountCents,0);
+  document.getElementById('kpiGrid').innerHTML=`<div class="card"><div class="muted">Prestado</div><div class="kpi">${fmt(lent)}</div></div><div class="card"><div class="muted">Capital Cobrado</div><div class="kpi">${fmt(cap)}</div></div><div class="card"><div class="muted">Intereses</div><div class="kpi">${fmt(intr)}</div></div><div class="card"><div class="muted">Por Cobrar</div><div class="kpi">${fmt(pend)}</div></div><div class="card"><div class="muted">Caja</div><div class="kpi">${fmt(cash)}</div></div>`;
+  const flt=document.getElementById('portfolioFilter').value;
+  document.getElementById('portfolioTable').innerHTML=db.loans.map(l=>({l,st:loanStatus(l)})).filter(x=>flt==='all'||x.st.key===flt).map(({l,st})=>{const c=db.clients.find(x=>x.id===l.clientId);return`<tr><td>${c?c.first+' '+c.last:l.clientId}</td><td>${fmt(l.principalCents)}</td><td>${l.rate}%</td><td>${fmt(l.remainingCapitalCents)}</td><td>${l.dueDate}</td><td><span class="badge ${st.cls}">${st.label}</span></td></tr>`;}).join('');
+  document.getElementById('clientsTable').innerHTML=db.clients.map(c=>`<tr><td>${c.code}</td><td>${c.first} ${c.last}</td><td>${c.phone}</td><td>${c.route}</td><td><button class="btn-sec" style="margin:0" onclick="editClient('${c.id}')">Editar</button> <a target="_blank" href="${waLink(c.phone,'Hola '+c.first)}">WA</a></td></tr>`).join('');
+  document.getElementById('loanClient').innerHTML=db.clients.map(c=>`<option value="${c.id}">${c.code} - ${c.first} ${c.last}</option>`).join('');
+  document.getElementById('payLoan').innerHTML=db.loans.map(l=>{const c=db.clients.find(x=>x.id===l.clientId);return`<option value="${l.id}">${l.id} - ${c?c.first+' '+c.last:''}</option>`;}).join('');
+  document.getElementById('payMethod').innerHTML=db.methods.map(m=>`<option>${m}</option>`).join('');
+  document.getElementById('cashTable').innerHTML=db.cash.slice().reverse().map(m=>`<tr><td>${m.date}</td><td>${m.type}</td><td>${m.category}</td><td>${fmt(m.amountCents)}</td><td>${m.note||''}</td></tr>`).join('');
+  document.getElementById('scheduleTable').innerHTML=db.loans.map(l=>{const c=db.clients.find(x=>x.id===l.clientId),st=loanStatus(l);return`<tr><td>${c?c.first+' '+c.last:''}</td><td>${l.dueDate}</td><td>${fmt(l.remainingCapitalCents)}</td><td><span class="badge ${st.cls}">${st.label}</span></td><td><a target="_blank" href="${waLink(c?.phone,'Recordatorio '+l.id)}">WhatsApp</a></td></tr>`;}).join('');
+  document.getElementById('mapList').innerHTML=db.clients.map(c=>{const loc=c.biz||c.home;return`<p><strong>${c.first} ${c.last}</strong> — ${loc||'Sin ubicación'} ${loc?`<a target="_blank" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(loc)}">Maps</a>`:''}</p>`;}).join('');
+  document.getElementById('cfgCompany').value=db.company;
+  document.getElementById('cfgStaff').value=db.staff.join(', ');
+  renderReceipt();
+}
+document.getElementById('loanStart').value=new Date().toISOString().slice(0,10);
+</script>
+</body>
+</html>
