@@ -61,23 +61,81 @@
     ctx.closePath();
   }
 
+  function findDbFromStorage(){
+    if(window.db && Array.isArray(window.db.loans)) return window.db;
+    try{
+      if(typeof db !== "undefined" && db && Array.isArray(db.loans)) return db;
+    }catch(_){}
+    try{
+      for(let i=0;i<localStorage.length;i++){
+        const k = localStorage.key(i);
+        const raw = localStorage.getItem(k);
+        if(!raw || raw[0] !== "{") continue;
+        const parsed = JSON.parse(raw);
+        if(parsed && Array.isArray(parsed.loans)){
+          parsed.clients = Array.isArray(parsed.clients) ? parsed.clients : [];
+          return parsed;
+        }
+      }
+    }catch(_){}
+    return { loans: [], clients: [], company: "PRÉSTAMOS LGM" };
+  }
+
+  function parseDomFallback(){
+    const sel = document.getElementById("receiptLoanSelect");
+    const opt = sel && sel.options && sel.selectedIndex >= 0 ? sel.options[sel.selectedIndex] : null;
+    const label = (opt && opt.textContent) ? opt.textContent.trim() : "";
+    const parts = label.split(" - ");
+    const loanId = (sel && sel.value) || parts[0] || "RECIBO";
+    const clientName = parts.slice(1).join(" - ").trim() || "Cliente";
+    const cardText = (document.body.innerText || "");
+    const capMatch = cardText.match(/Capital:\s*([^\n|]+)/i);
+    const rateMatch = cardText.match(/Tasa:\s*([^\n|]+)/i);
+    const lastMatch = cardText.match(/Último abono:\s*([^\n]+)/i);
+    const balMatch = cardText.match(/Saldo:\s*([^\n]+)/i);
+    const lastRaw = lastMatch ? lastMatch[1].trim() : "";
+    const lastAmtMatch = lastRaw.match(/(RD\$[\d,]+(?:\.\d{2})?|\$[\d,]+(?:\.\d{2})?)/i);
+    const lastDateMatch = lastRaw.match(/\(([^)]+)\)/);
+    return {
+      loan: {
+        id: loanId,
+        clientId: "",
+        rate: rateMatch ? rateMatch[1].replace("%","").trim() : "0",
+        principalText: capMatch ? capMatch[1].trim() : "—",
+        paidText: "—",
+        balanceText: balMatch ? balMatch[1].trim() : "—",
+        payments: lastAmtMatch ? [{ date: lastDateMatch ? lastDateMatch[1] : "", method: "Efectivo", amountText: lastAmtMatch[1] }] : []
+      },
+      client: { first: clientName, last: "", id: "", photos: {} },
+      company: "PRÉSTAMOS LGM"
+    };
+  }
+
   window.printReceiptNow = async function(){
     try{
       const sel = document.getElementById("receiptLoanSelect");
       const loanId = (sel && sel.value) || window._recLoanId || "";
-      const dbRef = window.db || {};
+      const dbRef = findDbFromStorage();
       const loans = Array.isArray(dbRef.loans) ? dbRef.loans : [];
       const clients = Array.isArray(dbRef.clients) ? dbRef.clients : [];
-      const l = loans.find(x => x.id === loanId) || loans[0];
-      if(!l){ alert("No hay préstamo seleccionado."); return; }
-      const c = clients.find(x => x.id === l.clientId) || {};
+      let l = loans.find(x => String(x.id) === String(loanId)) || loans[0] || null;
+      let c = l ? (clients.find(x => String(x.id) === String(l.clientId)) || {}) : {};
+      let companyName = dbRef.company || "PRÉSTAMOS LGM";
+
+      if(!l){
+        const fb = parseDomFallback();
+        l = fb.loan;
+        c = fb.client;
+        companyName = fb.company;
+      }
+
       const payments = Array.isArray(l.payments) ? l.payments : [];
       const lp = payments[payments.length - 1] || null;
       const fmtSafe = v => (typeof fmt === "function") ? fmt(v || 0) : ("RD$" + Number((v || 0)/100).toFixed(2));
       const clientName = `${c.first || ""} ${c.last || ""}`.trim() || "Cliente";
 
       const logoImg = await loadImg("assets/lgm-prestamos.png");
-      const photoUrl = (c.photos && (c.photos.profile || c.photos.front)) || "";
+      const photoUrl = (c.photos && (c.photos.profile || c.photos.front)) || c.photo || "";
       const photoImg = await loadImg(photoUrl);
 
       const rows = [
@@ -87,13 +145,13 @@
         ["Vencimiento", String(l.dueDate || "—")],
         ["Cuotas vencidas", String(l.overdueCount ?? "0")],
         ["Interés", `${l.rate ?? 0}%`],
-        ["Total intereses", fmtSafe(l.interestCents || 0)],
+        ["Total intereses", l.interestCents != null ? fmtSafe(l.interestCents) : "—"],
         ["Cuotas pagadas", `${payments.length}/${l.installments || payments.length || 1}`],
         ["Frecuencia", String(l.frequency || "—")],
-        ["Valor cuota", fmtSafe(l.installmentCents || l.principalCents || 0)],
-        ["Total prestado", fmtSafe(l.principalCents || 0)],
-        ["Total abonado", fmtSafe(l.paidCents || payments.reduce((a,b)=>a+(b.amountCents||0),0))],
-        ["Saldo pendiente", fmtSafe(l.remainingCapitalCents ?? l.principalCents ?? 0)]
+        ["Valor cuota", l.installmentCents != null ? fmtSafe(l.installmentCents) : (l.principalText || "—")],
+        ["Total prestado", l.principalCents != null ? fmtSafe(l.principalCents) : (l.principalText || "—")],
+        ["Total abonado", l.paidCents != null ? fmtSafe(l.paidCents) : (l.paidText || "—")],
+        ["Saldo pendiente", l.remainingCapitalCents != null ? fmtSafe(l.remainingCapitalCents) : (l.balanceText || "—")]
       ];
 
       const W = 794, rowH = 44;
@@ -126,7 +184,7 @@
         }catch(_){}
       }
       ctx.fillStyle = "#111111"; ctx.font = "bold 24px sans-serif";
-      ctx.fillText(dbRef.company || "PRÉSTAMOS LGM", 152, 176);
+      ctx.fillText(companyName, 152, 176);
       ctx.fillStyle = "#666666"; ctx.font = "20px sans-serif";
       ctx.fillText("Comprobante de crédito", 152, 208);
 
@@ -153,7 +211,7 @@
         y += rowH;
       }
 
-      const lastAmount = lp ? fmtSafe(lp.amountCents || 0) : fmtSafe(0);
+      const lastAmount = lp ? (lp.amountText || fmtSafe(lp.amountCents || 0)) : fmtSafe(0);
       if(lp){
         ctx.strokeStyle = "#cbd5e1";
         ctx.beginPath(); ctx.moveTo(48, y+8); ctx.lineTo(W-48, y+8); ctx.stroke();
