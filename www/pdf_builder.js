@@ -3,7 +3,9 @@
     return new Promise((resolve) => {
       if(!url) return resolve(null);
       const img = new Image();
-      img.crossOrigin = "anonymous";
+      if(!url.startsWith("data:") && !url.startsWith("blob:")){
+        img.crossOrigin = "anonymous";
+      }
       img.onload = () => resolve(img);
       img.onerror = () => resolve(null);
       img.src = url;
@@ -38,6 +40,15 @@
     let p = 0;
     for(const c of chunks){ out.set(c, p); p += c.length; }
     return new Blob([out], { type: "application/pdf" });
+  }
+
+  function blobToBase64(blob){
+    return new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(String(r.result || "").split(",")[1] || "");
+      r.onerror = () => reject(r.error || new Error("FileReader failed"));
+      r.readAsDataURL(blob);
+    });
   }
 
   function rrect(ctx, x, y, w, h, r){
@@ -109,8 +120,10 @@
       ctx.textAlign = "left";
 
       if(logoImg){
-        ctx.save(); ctx.beginPath(); ctx.arc(92, 184, 42, 0, Math.PI*2); ctx.clip();
-        ctx.drawImage(logoImg, 50, 142, 84, 84); ctx.restore();
+        try{
+          ctx.save(); ctx.beginPath(); ctx.arc(92, 184, 42, 0, Math.PI*2); ctx.clip();
+          ctx.drawImage(logoImg, 50, 142, 84, 84); ctx.restore();
+        }catch(_){}
       }
       ctx.fillStyle = "#111111"; ctx.font = "bold 24px sans-serif";
       ctx.fillText(dbRef.company || "PRÉSTAMOS LGM", 152, 176);
@@ -118,10 +131,12 @@
       ctx.fillText("Comprobante de crédito", 152, 208);
 
       if(photoImg){
-        ctx.save(); rrect(ctx, W - 142, 134, 94, 104, 12); ctx.clip();
-        ctx.drawImage(photoImg, W - 142, 134, 94, 104); ctx.restore();
-        ctx.strokeStyle = "#d4af37"; ctx.lineWidth = 3;
-        rrect(ctx, W - 142, 134, 94, 104, 12); ctx.stroke();
+        try{
+          ctx.save(); rrect(ctx, W - 142, 134, 94, 104, 12); ctx.clip();
+          ctx.drawImage(photoImg, W - 142, 134, 94, 104); ctx.restore();
+          ctx.strokeStyle = "#d4af37"; ctx.lineWidth = 3;
+          rrect(ctx, W - 142, 134, 94, 104, 12); ctx.stroke();
+        }catch(_){}
       }
 
       let y = 278;
@@ -158,25 +173,50 @@
       ctx.fillText("Abonado", 72, y + 64);
       ctx.textAlign = "right"; ctx.fillText(lastAmount, W - 72, y + 64);
 
-      const jpgUrl = canvas.toDataURL("image/jpeg", 0.92);
-      const buf = await (await fetch(jpgUrl)).arrayBuffer();
-      const pdfBlob = buildPdfFromJpeg(new Uint8Array(buf), W, H);
+      const jpgBlob = await new Promise((res, rej) => {
+        canvas.toBlob(b => b ? res(b) : rej(new Error("canvas.toBlob falló")), "image/jpeg", 0.92);
+      });
+      const jpgBytes = new Uint8Array(await jpgBlob.arrayBuffer());
+      const pdfBlob = buildPdfFromJpeg(jpgBytes, W, H);
+      const base64Pdf = await blobToBase64(pdfBlob);
       const fileName = `recibo-${l.id || "cliente"}.pdf`;
 
-      if(navigator.canShare && typeof File !== "undefined"){
+      const cap = window.Capacitor;
+      const Plugins = cap && cap.Plugins ? cap.Plugins : {};
+      if(cap && cap.isNativePlatform && cap.isNativePlatform() && Plugins.Filesystem && Plugins.Share){
+        const saved = await Plugins.Filesystem.writeFile({
+          path: fileName,
+          data: base64Pdf,
+          directory: "CACHE"
+        });
+        await Plugins.Share.share({
+          title: fileName,
+          url: saved.uri,
+          dialogTitle: "Guardar o compartir PDF"
+        });
+        return;
+      }
+
+      if(navigator.share && typeof File !== "undefined"){
         const file = new File([pdfBlob], fileName, { type: "application/pdf" });
-        if(navigator.canShare({ files: [file] })){
-          try{ await navigator.share({ files: [file], title: fileName }); return; }catch(_){}
+        if(!navigator.canShare || navigator.canShare({ files: [file] })){
+          await navigator.share({ files: [file], title: fileName });
+          return;
         }
       }
 
-      const url = URL.createObjectURL(pdfBlob);
-      const a = document.createElement("a");
-      a.href = url; a.download = fileName;
-      document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      const dataUrl = "data:application/pdf;base64," + base64Pdf;
+      const opened = window.open(dataUrl, "_blank");
+      if(!opened){
+        const a = document.createElement("a");
+        a.href = dataUrl;
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      }
     }catch(err){
-      alert("Error al generar PDF: " + (err && err.message ? err.message : err));
+      alert("PDF no disponible en WebView: " + (err && err.message ? err.message : err));
     }
   };
   window.print = window.printReceiptNow;
