@@ -174,7 +174,7 @@
       <section id="view-map" class="view"><h2>Mapa de Cobros</h2><div class="card" id="mapList"></div></section>
       <section id="view-receipt" class="view">
         <h2>Recibo PDF</h2>
-        <div class="card no-print"><select id="receiptLoanSelect" onchange="renderReceipt()"></select><button class="btn" onclick="window.print()">Imprimir / PDF</button><button class="btn-sec" onclick="shareReceiptWA()">WhatsApp</button></div>
+        <div class="card no-print"><select id="receiptLoanSelect" onchange="renderReceipt()"></select><button class="btn" onclick="window.printReceiptNow()">Imprimir / PDF</button><button class="btn-sec" onclick="shareReceiptWA()">WhatsApp</button></div>
         <div class="card" id="receiptPreview"></div>
       </section>
       <section id="view-settings" class="view">
@@ -213,7 +213,28 @@ function createLoan(e){e.preventDefault();const p=toCents(document.getElementByI
 function registerPayment(e){e.preventDefault();const l=db.loans.find(x=>x.id===document.getElementById('payLoan').value);if(!l)return;const amt=toCents(document.getElementById('payAmount').value),ap=document.getElementById('payApplyTo').value,m=document.getElementById('payMethod').value,note=document.getElementById('payNote').value.trim();let cap=0,intP=0,mora=0;if(ap==='solo_interes')intP=amt;else if(ap==='solo_capital')cap=Math.min(amt,l.remainingCapitalCents);else if(ap==='mora')mora=amt;else{const pi=Math.max(0,l.interestPerPeriodCents-l.paidInterestCents);intP=Math.min(amt,pi);cap=Math.min(amt-intP,l.remainingCapitalCents);}l.paidCapitalCents+=cap;l.paidInterestCents+=intP;l.paidMoraCents+=mora;l.remainingCapitalCents=Math.max(0,l.principalCents-l.paidCapitalCents);const d=new Date().toISOString().slice(0,10);l.payments.push({id:'PAY-'+String(Date.now()).slice(-5),date:d,amountCents:amt,applyTo:ap,method:m,note});db.cash.push({id:'CASH-'+Date.now(),date:d,type:'entrada',category:'Abono',amountCents:amt,note:l.id+' ('+m+')'});saveDB();e.target.reset();renderAll();renderReceipt(l.id);alert('Abono aplicado.');}
 function addCashEntry(e){e.preventDefault();db.cash.push({id:'CASH-'+Date.now(),date:new Date().toISOString().slice(0,10),type:document.getElementById('cashType').value,category:document.getElementById('cashCategory').value||'General',amountCents:toCents(document.getElementById('cashAmount').value),note:document.getElementById('cashNote').value.trim()});saveDB();e.target.reset();renderAll();}
 const waLink=(p,t)=>`https://wa.me/${(p||'').replace(/\D/g,'')}?text=${encodeURIComponent(t)}`;
-function renderReceipt(id){const sel=document.getElementById('receiptLoanSelect');sel.innerHTML=db.loans.map(l=>{const c=db.clients.find(x=>x.id===l.clientId);return`<option value="${l.id}" ${l.id===id?'selected':''}>${l.id} - ${c?c.first+' '+c.last:''}</option>`;}).join('');const l=db.loans.find(x=>x.id===sel.value)||db.loans.find(x=>x.id===(window._recLoanId||document.getElementById('receiptLoanSelect')?.value))||db.loans[0],c=db.clients.find(x=>x.id===l?.clientId),lp=l?.payments?.[l.payments.length-1];document.getElementById('receiptPreview').innerHTML=l?`<div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);padding-bottom:10px"><div style="display:flex;gap:10px;align-items:center"><img src="assets/lgm-prestamos.png" style="width:54px;height:54px;border-radius:50%;object-fit:contain" onerror="this.style.display='none'" /><div><strong>${db.company}</strong><div class="muted">Recibo</div></div></div>${c?.photos?.profile?`<img src="${c.photos.profile}" style="width:54px;height:54px;border-radius:8px;object-fit:cover" />`:''}</div><p><strong>Cliente:</strong> ${c?c.first+' '+c.last:''}</p><p><strong>Capital:</strong> ${fmt(l.principalCents)} | <strong>Tasa:</strong> ${l.rate}%</p><p><strong>Último abono:</strong> ${lp?fmt(lp.amountCents)+' ('+lp.date+')':'Sin abonos'}</p><p><strong>Saldo:</strong> ${fmt(l.remainingCapitalCents)}</p>`:'';}
+function renderReceipt(id){
+  const sel=document.getElementById('receiptLoanSelect');
+  if(!sel||!Array.isArray(db.loans)||!db.loans.length)return;
+  const saved=(typeof id==='string'&&id)||window._recLoanId||(function(){try{return localStorage.getItem('lgm_rec_loan_id')||'';}catch(e){return '';}})()||sel.value;
+  const target=db.loans.find(x=>x.id===saved)||db.loans[0];
+  const chosenId=target?target.id:'';
+  if(chosenId){
+    window._recLoanId=chosenId;
+    try{localStorage.setItem('lgm_rec_loan_id',chosenId);}catch(e){}
+  }
+  sel.innerHTML=db.loans.map(l=>{
+    const c=db.clients.find(x=>x.id===l.clientId);
+    const label=`${l.id} - ${c?(c.first+' '+c.last):''}`;
+    return `<option value="${l.id}" ${l.id===chosenId?'selected':''}>${label}</option>`;
+  }).join('');
+  sel.value=chosenId;
+  const l=target,c=db.clients.find(x=>x.id===l?.clientId),lp=l?.payments?.[l.payments.length-1];
+  const prev=document.getElementById('receiptPreview');
+  if(prev){
+    prev.innerHTML=l?`<div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);padding-bottom:10px"><div style="display:flex;gap:10px;align-items:center"><img src="assets/lgm-prestamos.png" style="width:54px;height:54px;border-radius:50%;object-fit:contain" onerror="this.style.display='none'" /><div><strong>${db.company}</strong><div class="muted">Recibo</div></div></div>${c?.photos?.profile?`<img src="${c.photos.profile}" style="width:54px;height:54px;border-radius:8px;object-fit:cover" />`:''}</div><p><strong>Cliente:</strong> ${c?c.first+' '+c.last:''}</p><p><strong>Capital:</strong> ${fmt(l.principalCents)} | <strong>Tasa:</strong> ${l.rate}%</p><p><strong>Último abono:</strong> ${lp?fmt(lp.amountCents)+' ('+lp.date+')':'Sin abonos'}</p><p><strong>Saldo:</strong> ${fmt(l.remainingCapitalCents)}</p>`:'';
+  }
+};
 document.addEventListener('change',e=>{if(e.target&&e.target.id==='receiptLoanSelect'){window._recLoanId=e.target.value;renderReceipt();}});function shareReceiptWA(){const l=db.loans.find(x=>x.id===document.getElementById('receiptLoanSelect').value),c=db.clients.find(x=>x.id===l?.clientId);if(l&&c)window.open(waLink(c.phone,`${db.company} - ${l.id}\nSaldo: ${fmt(l.remainingCapitalCents)}`),'_blank');}
 function saveSettings(){db.company=document.getElementById('cfgCompany').value.trim()||db.company;const np=document.getElementById('cfgPin').value.trim();if(np)db.pin=np;const nm=document.getElementById('cfgMethod').value.trim();if(nm&&!db.methods.includes(nm))db.methods.push(nm);const st=document.getElementById('cfgStaff').value.split(',').map(s=>s.trim()).filter(Boolean);if(st.length)db.staff=st;document.getElementById('cfgPin').value='';document.getElementById('cfgMethod').value='';saveDB();renderAll();alert('Guardado.');}
 function exportJSON(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(db,null,2)],{type:'application/json'}));a.download='prestamos-lgm-respaldo.json';a.click();}
