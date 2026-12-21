@@ -100,7 +100,10 @@
         c = fb.client;
       }
 
-      const payments = Array.isArray(l.payments) ? l.payments : [];
+      let payments = Array.isArray(l.payments) ? l.payments.slice() : [];
+    if (!payments.length && Array.isArray(dbRef.payments)) {
+      payments = dbRef.payments.filter(p => String(p.loanId || p.creditId || p.clientId) === String(l.id) || String(p.clientId) === String(l.clientId));
+    }
       const lp = payments[payments.length - 1] || null;
       const fmtSafe = v => (typeof fmt === "function") ? fmt(v || 0) : ("$" + Number((v || 0)/100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
       const clientName = `${c.first || ""} ${c.last || ""}`.trim() || "Cliente";
@@ -147,7 +150,8 @@
       ];
 
       const W = 794, rowH = 54;
-      const H = 220 + group1.length * rowH + 46 + group2.length * rowH + (lp ? 210 : 50) + 160;
+    const cardH = 180;
+    const H = 240 + group1.length * rowH + 46 + group2.length * rowH + 120 + (payments.length * cardH) + 80;
       const canvas = document.createElement("canvas");
       canvas.width = W; canvas.height = H;
       const ctx = canvas.getContext("2d");
@@ -210,30 +214,76 @@
       ctx.strokeStyle = "#d1d5db"; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.moveTo(54, y); ctx.lineTo(W - 54, y); ctx.stroke();
 
-      const lastAmount = lp ? (lp.amountText || fmtSafe(lp.amountCents || 0)) : fmtSafe(0);
-      if(lp){
-        y += 68;
-        const barX = 104, barW = 5;
-        const drawMeta = (idxText, label, val) => {
-          ctx.fillStyle = "#111111"; ctx.font = "30px sans-serif"; ctx.textAlign = "left";
-          if(idxText) ctx.fillText(idxText, 54, y);
-          ctx.fillStyle = "#111111"; ctx.fillRect(barX, y - 28, barW, 36);
-          ctx.fillStyle = "#222222"; ctx.fillText(label, barX + 22, y);
-          ctx.fillStyle = "#111111"; ctx.textAlign = "right"; ctx.fillText(val, W - 54, y);
-          y += 56;
-        };
-        drawMeta("1", "Fecha del pago", String(lp.date || "—"));
-        drawMeta("", "Abono a", String(lp.applyTo || lp.type || "Solo Interés"));
-        drawMeta("", "Método de Pago", String(lp.method || "Efectivo"));
-      }
+      // Resumen e historial individual de abonos
+    y += 14;
+    ctx.fillStyle = "#111111"; ctx.font = "bold 32px sans-serif"; ctx.textAlign = "left";
+    ctx.fillText("Historial de Abonos", 54, y);
+    ctx.font = "26px sans-serif"; ctx.fillStyle = "#444444";
+    ctx.textAlign = "right";
+    ctx.fillText("Total: " + fmtSafe(paidCents) + " (" + payments.length + " abonos)", W - 54, y);
+    y += 32;
 
-      y += 18;
-      ctx.strokeStyle = "#111111"; ctx.lineWidth = 4;
-      ctx.strokeRect(54, y, W - 108, 108);
-      ctx.fillStyle = "#111111"; ctx.font = "32px sans-serif"; ctx.textAlign = "left";
-      ctx.fillText("Abonado", 86, y + 66);
-      ctx.font = "bold 42px sans-serif"; ctx.textAlign = "right";
-      ctx.fillText(lastAmount, W - 86, y + 68);
+    if (!payments.length) {
+      ctx.fillStyle = "#666666"; ctx.font = "28px sans-serif"; ctx.textAlign = "left";
+      ctx.fillText("Sin abonos registrados", 54, y + 30);
+      y += 70;
+    } else {
+      payments.forEach((pago, idx) => {
+        const cardY = y;
+        const cardX = 44;
+        const cardW = W - 88;
+
+        // Fondo y borde de tarjeta
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(cardX, cardY, cardW, 164);
+        ctx.strokeStyle = "#d1d5db";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(cardX, cardY, cardW, 164);
+
+        // Número en círculo
+        ctx.fillStyle = "#f3f4f6";
+        ctx.beginPath();
+        ctx.arc(cardX + 28, cardY + 34, 18, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#111111";
+        ctx.font = "bold 22px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(String(idx + 1), cardX + 28, cardY + 41);
+
+        // Barra vertical izquierda
+        ctx.fillStyle = "#111111";
+        ctx.fillRect(cardX + 62, cardY + 18, 4, 128);
+
+        // Columna izquierda: Fecha del pago y Abono a
+        const leftX = cardX + 80;
+        ctx.textAlign = "left";
+        ctx.fillStyle = "#666666"; ctx.font = "20px sans-serif";
+        ctx.fillText("Fecha del pago", leftX, cardY + 36);
+        ctx.fillStyle = "#111111"; ctx.font = "bold 24px sans-serif";
+        ctx.fillText(String(pago.date || "—"), leftX, cardY + 64);
+
+        ctx.fillStyle = "#666666"; ctx.font = "20px sans-serif";
+        ctx.fillText("Abono a", leftX, cardY + 104);
+        ctx.fillStyle = "#111111"; ctx.font = "bold 24px sans-serif";
+        ctx.fillText(String(pago.applyTo || pago.type || "Solo Interés"), leftX, cardY + 132);
+
+        // Columna derecha: Abonado y Método de Pago
+        const rightX = W - 64;
+        ctx.textAlign = "right";
+        ctx.fillStyle = "#666666"; ctx.font = "20px sans-serif";
+        ctx.fillText("Abonado", rightX, cardY + 36);
+        ctx.fillStyle = "#111111"; ctx.font = "bold 34px sans-serif";
+        const monto = pago.amountText || fmtSafe(pago.amountCents || 0);
+        ctx.fillText(String(monto), rightX, cardY + 72);
+
+        ctx.fillStyle = "#666666"; ctx.font = "20px sans-serif";
+        ctx.fillText("Método de Pago", rightX, cardY + 108);
+        ctx.fillStyle = "#111111"; ctx.font = "bold 24px sans-serif";
+        ctx.fillText(String(pago.method || "Efectivo"), rightX, cardY + 136);
+
+        y += cardH;
+      });
+    }
 
       const jpgBlob = await new Promise((res, rej) => {
         canvas.toBlob(b => b ? res(b) : rej(new Error("canvas.toBlob falló")), "image/jpeg", 0.92);
