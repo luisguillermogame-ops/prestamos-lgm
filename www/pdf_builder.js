@@ -174,7 +174,7 @@
       ctx.textAlign = "right"; ctx.fillText(lastAmount, W - 72, y + 64);
 
       const jpgBlob = await new Promise((res, rej) => {
-        canvas.toBlob(b => b ? res(b) : rej(new Error("canvas.toBlob falló")), "image/jpeg", 0.92);
+        canvas.toBlob(b => b ? res(b) : rej(new Error("canvas.toBlob falló")), "image/jpeg", 0.90);
       });
       const jpgBytes = new Uint8Array(await jpgBlob.arrayBuffer());
       const pdfBlob = buildPdfFromJpeg(jpgBytes, W, H);
@@ -183,40 +183,41 @@
 
       const cap = window.Capacitor;
       const Plugins = cap && cap.Plugins ? cap.Plugins : {};
-      if(cap && cap.isNativePlatform && cap.isNativePlatform() && Plugins.Filesystem && Plugins.Share){
-        const saved = await Plugins.Filesystem.writeFile({
-          path: fileName,
-          data: base64Pdf,
-          directory: "CACHE"
-        });
-        await Plugins.Share.share({
-          title: fileName,
-          url: saved.uri,
-          dialogTitle: "Guardar o compartir PDF"
-        });
-        return;
-      }
 
       if(navigator.share && typeof File !== "undefined"){
         const file = new File([pdfBlob], fileName, { type: "application/pdf" });
-        if(!navigator.canShare || navigator.canShare({ files: [file] })){
-          await navigator.share({ files: [file], title: fileName });
-          return;
+        try{
+          if(!navigator.canShare || navigator.canShare({ files: [file] })){
+            await navigator.share({ files: [file], title: fileName });
+            return;
+          }
+        }catch(e){
+          if(e && e.name === "AbortError") return;
         }
       }
 
-      const dataUrl = "data:application/pdf;base64," + base64Pdf;
-      const opened = window.open(dataUrl, "_blank");
-      if(!opened){
-        const a = document.createElement("a");
-        a.href = dataUrl;
-        a.download = fileName;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
+      if(cap && cap.isNativePlatform && cap.isNativePlatform() && Plugins.Share){
+        try{
+          await Plugins.Share.share({
+            title: fileName,
+            text: `Recibo ${clientName} (${l.id || ""})`,
+            url: "data:application/pdf;base64," + base64Pdf,
+            dialogTitle: "Compartir o guardar PDF"
+          });
+          return;
+        }catch(_){}
       }
+
+      const dataUrl = "data:application/pdf;base64," + base64Pdf;
+      const a = document.createElement("a");
+      a.href = dataUrl;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      alert("PDF listo (" + fileName + "). Si no se abrió, usa el botón WhatsApp o revisa Descargas.");
     }catch(err){
-      alert("PDF no disponible en WebView: " + (err && err.message ? err.message : err));
+      alert("Error al generar PDF: " + (err && err.message ? err.message : err));
     }
   };
   window.print = window.printReceiptNow;
