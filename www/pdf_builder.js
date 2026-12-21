@@ -85,223 +85,221 @@
   }
 
   window.printReceiptNow = async function(){
-  try{
-    const sel = document.getElementById("receiptLoanSelect");
-    const loanId = (sel && sel.value) || window._recLoanId || "";
-    const dbRef = findDbFromStorage();
-    const loans = Array.isArray(dbRef.loans) ? dbRef.loans : [];
-    const clients = Array.isArray(dbRef.clients) ? dbRef.clients : [];
-    let l = loans.find(x => String(x.id) === String(loanId)) || loans[0] || null;
-    let c = l ? (clients.find(x => String(x.id) === String(l.clientId)) || {}) : {};
+    try{
+      const sel = document.getElementById("receiptLoanSelect");
+      const loanId = (sel && sel.value) || window._recLoanId || "";
+      const dbRef = findDbFromStorage();
+      const loans = Array.isArray(dbRef.loans) ? dbRef.loans : [];
+      const clients = Array.isArray(dbRef.clients) ? dbRef.clients : [];
+      let l = loans.find(x => String(x.id) === String(loanId)) || loans[0] || null;
+      let c = l ? (clients.find(x => String(x.id) === String(l.clientId)) || {}) : {};
 
-    if(!l){
-      const fb = parseDomFallback();
-      l = fb.loan;
-      c = fb.client;
-    }
+      if(!l){
+        const fb = parseDomFallback();
+        l = fb.loan;
+        c = fb.client;
+      }
 
-    const payments = Array.isArray(l.payments) ? l.payments : [];
-    const lp = payments[payments.length - 1] || null;
-    const fmtSafe = v => (typeof fmt === "function") ? fmt(v || 0) : ("$" + Number((v || 0)/100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
-    const clientName = `${c.first || ""} ${c.last || ""}`.trim() || "Cliente";
-    const principalCents = l.principalCents != null ? Number(l.principalCents) : parseMoneyToCents(l.principalText);
-    const interestCents = l.interestCents != null ? Number(l.interestCents) : 0;
-    const totalWithInterestCents = (principalCents != null) ? (principalCents + interestCents) : null;
-    const paidCents = l.paidCents != null ? Number(l.paidCents) : payments.reduce((a,b) => a + (Number(b.amountCents) || 0), 0);
-    const capitalDueCents = l.remainingCapitalCents != null ? Number(l.remainingCapitalCents) : (principalCents != null ? Math.max(0, principalCents - paidCents) : null);
-    const pendingInterestCents = l.pendingInterestCents != null ? Number(l.pendingInterestCents) : Math.max(0, interestCents);
-    const totalBalanceCents = l.totalBalanceCents != null ? Number(l.totalBalanceCents) : ((capitalDueCents != null) ? (capitalDueCents + pendingInterestCents) : parseMoneyToCents(l.balanceText));
-
-    const group1 = [
-      ["ID del crédito", String(l.id || "—")],
-      ["Fecha del crédito", String(l.startDate || l.date || "—")],
-      ["Próxima cuota", String(l.nextDueDate || "—")],
-      ["Vencimiento", String(l.dueDate || "—")],
-      ["Cuotas vencidas", String(l.overdueCount ?? "0")],
-      ["Interés", `${Number(l.rate ?? 0).toFixed(1)} %`],
-      ["Total intereses", interestCents != null ? fmtSafe(interestCents) : "—"],
-      ["Cuotas pagadas", `${payments.length}/${l.installments || payments.length || 1}`],
-      ["Frecuencia", String(l.frequency || "—")],
-      ["Valor cuota", l.installmentCents != null ? fmtSafe(l.installmentCents) : (l.principalText || "—")],
-      ["Total prestado", principalCents != null ? fmtSafe(principalCents) : (l.principalText || "—")],
-      ["Prestado + intereses", totalWithInterestCents != null ? fmtSafe(totalWithInterestCents) : "—"],
-      ["Total abonado", l.paidText || (paidCents != null ? fmtSafe(paidCents) : "—")]
-    ];
-
-    const group2 = [
-      ["Deuda a capital", capitalDueCents != null ? fmtSafe(capitalDueCents) : "—"],
-      ["Interés pendiente", pendingInterestCents != null ? fmtSafe(pendingInterestCents) : "—"],
-      ["Saldo total", totalBalanceCents != null ? fmtSafe(totalBalanceCents) : (l.balanceText || "—")]
-    ];
-
-    const W = 794, rowH = 54;
-    const H = 220 + group1.length * rowH + 46 + group2.length * rowH + (lp ? 210 : 50) + 160;
-    const canvas = document.createElement("canvas");
-    canvas.width = W; canvas.height = H;
-    const ctx = canvas.getContext("2d");
-
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, 0, W, H);
-    ctx.fillStyle = "#111111";
-
-    const photoSrc = c.photo || c.foto || c.fotoCliente || c.imagen || c.image || c.photoUrl || c.photoData || c.photoBase64 || c.fotoUrl || c.imagenUrl || c.avatar || c.picture || c.img || l.clientPhoto || l.fotoCliente || "";
-    const loadImg = (src) => new Promise(resolve => {
-      if (!src) return resolve(null);
+      const payments = Array.isArray(l.payments) ? l.payments : [];
+      const lp = payments[payments.length - 1] || null;
+      const fmtSafe = v => (typeof fmt === "function") ? fmt(v || 0) : ("$" + Number((v || 0)/100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+      const clientName = `${c.first || ""} ${c.last || ""}`.trim() || "Cliente";
+  const photoSrc = c.photo || c.foto || c.fotoCliente || c.imagen || c.image || c.photoUrl || c.photoData || c.photoBase64 || c.fotoUrl || c.imagenUrl || c.avatar || c.picture || c.img || l.clientPhoto || l.fotoCliente || "";
+  let clientImg = null;
+  if (photoSrc) {
+    clientImg = await new Promise(resolve => {
       const img = new Image();
-      img.crossOrigin = "anonymous";
+      if (!photoSrc.startsWith("data:")) img.crossOrigin = "anonymous";
       img.onload = () => resolve(img);
       img.onerror = () => resolve(null);
-      img.src = src;
+      img.src = photoSrc;
     });
-    const clientImg = await loadImg(photoSrc);
+  }
 
-    const boxX = 54, boxY = 40, boxW = 132, boxH = 156;
-    ctx.fillStyle = "#f3f4f6";
-    ctx.fillRect(boxX, boxY, boxW, boxH);
-    if (clientImg) {
-      const imgRatio = clientImg.width / clientImg.height;
-      const boxRatio = boxW / boxH;
-      let sx = 0, sy = 0, sw = clientImg.width, sh = clientImg.height;
-      if (imgRatio > boxRatio) {
-        sw = clientImg.height * boxRatio;
-        sx = (clientImg.width - sw) / 2;
-      } else {
-        sh = clientImg.width / boxRatio;
-        sy = (clientImg.height - sh) / 2;
+      const principalCents = l.principalCents != null ? Number(l.principalCents) : parseMoneyToCents(l.principalText);
+      const interestCents = l.interestCents != null ? Number(l.interestCents) : 0;
+      const totalWithInterestCents = (principalCents != null) ? (principalCents + interestCents) : null;
+      const paidCents = l.paidCents != null ? Number(l.paidCents) : payments.reduce((a,b) => a + (Number(b.amountCents) || 0), 0);
+      const capitalDueCents = l.remainingCapitalCents != null ? Number(l.remainingCapitalCents) : (principalCents != null ? Math.max(0, principalCents - paidCents) : null);
+      const pendingInterestCents = l.pendingInterestCents != null ? Number(l.pendingInterestCents) : Math.max(0, interestCents);
+      const totalBalanceCents = l.totalBalanceCents != null ? Number(l.totalBalanceCents) : ((capitalDueCents != null) ? (capitalDueCents + pendingInterestCents) : parseMoneyToCents(l.balanceText));
+
+      const group1 = [
+        ["ID del crédito", String(l.id || "—")],
+        ["Fecha del crédito", String(l.startDate || l.date || "—")],
+        ["Próxima cuota", String(l.nextDueDate || "—")],
+        ["Vencimiento", String(l.dueDate || "—")],
+        ["Cuotas vencidas", String(l.overdueCount ?? "0")],
+        ["Interés", `${Number(l.rate ?? 0).toFixed(1)} %`],
+        ["Total intereses", interestCents != null ? fmtSafe(interestCents) : "—"],
+        ["Cuotas pagadas", `${payments.length}/${l.installments || payments.length || 1}`],
+        ["Frecuencia", String(l.frequency || "—")],
+        ["Valor cuota", l.installmentCents != null ? fmtSafe(l.installmentCents) : (l.principalText || "—")],
+        ["Total prestado", principalCents != null ? fmtSafe(principalCents) : (l.principalText || "—")],
+        ["Prestado + intereses", totalWithInterestCents != null ? fmtSafe(totalWithInterestCents) : "—"],
+        ["Total abonado", l.paidText || (paidCents != null ? fmtSafe(paidCents) : "—")]
+      ];
+
+      const group2 = [
+        ["Deuda a capital", capitalDueCents != null ? fmtSafe(capitalDueCents) : "—"],
+        ["Interés pendiente", pendingInterestCents != null ? fmtSafe(pendingInterestCents) : "—"],
+        ["Saldo total", totalBalanceCents != null ? fmtSafe(totalBalanceCents) : (l.balanceText || "—")]
+      ];
+
+      const W = 794, rowH = 54;
+      const H = 220 + group1.length * rowH + 46 + group2.length * rowH + (lp ? 210 : 50) + 160;
+      const canvas = document.createElement("canvas");
+      canvas.width = W; canvas.height = H;
+      const ctx = canvas.getContext("2d");
+
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, W, H);
+  const boxX = 54, boxY = 40, boxW = 132, boxH = 156;
+  ctx.fillStyle = "#f3f4f6";
+  ctx.fillRect(boxX, boxY, boxW, boxH);
+  if (clientImg) {
+    const imgRatio = clientImg.width / clientImg.height;
+    const boxRatio = boxW / boxH;
+    let sx = 0, sy = 0, sw = clientImg.width, sh = clientImg.height;
+    if (imgRatio > boxRatio) { sw = clientImg.height * boxRatio; sx = (clientImg.width - sw) / 2; }
+    else { sh = clientImg.width / boxRatio; sy = (clientImg.height - sh) / 2; }
+    ctx.drawImage(clientImg, sx, sy, sw, sh, boxX, boxY, boxW, boxH);
+  } else {
+    ctx.fillStyle = "#666666"; ctx.font = "24px sans-serif"; ctx.textAlign = "center";
+    ctx.fillText("Sin foto", boxX + boxW / 2, boxY + boxH / 2 + 8);
+  }
+  ctx.strokeStyle = "#111111"; ctx.lineWidth = 3; ctx.strokeRect(boxX, boxY, boxW, boxH);
+  const headerX = clientImg ? 214 : 54;
+
+      ctx.fillStyle = "#111111";
+      ctx.font = "34px sans-serif";
+      ctx.textAlign = "left";
+      ctx.fillText("Nombre", headerX, 92);
+      ctx.textAlign = "right";
+      ctx.fillText(clientName, W - 54, 92);
+
+      ctx.font = "30px sans-serif";
+      ctx.textAlign = "left";
+      ctx.fillText("ID", headerX, 146);
+      ctx.textAlign = "right";
+      ctx.fillText(String(c.id || l.clientId || "—"), W - 54, 146);
+
+      let y = 258;
+      for(const [k, v] of group1){
+        ctx.fillStyle = "#222222"; ctx.font = "31px sans-serif"; ctx.textAlign = "left";
+        ctx.fillText(k, 54, y);
+        ctx.fillStyle = "#111111"; ctx.font = "33px sans-serif"; ctx.textAlign = "right";
+        ctx.fillText(v, W - 54, y);
+        y += rowH;
       }
-      ctx.drawImage(clientImg, sx, sy, sw, sh, boxX, boxY, boxW, boxH);
-    } else {
-      ctx.fillStyle = "#666666";
-      ctx.font = "24px sans-serif";
-      ctx.textAlign = "center";
-      ctx.fillText("Sin foto", boxX + boxW / 2, boxY + boxH / 2 + 8);
-    }
-    ctx.strokeStyle = "#111111";
-    ctx.lineWidth = 3;
-    ctx.strokeRect(boxX, boxY, boxW, boxH);
 
-    const headerX = 214;
-    ctx.fillStyle = "#111111";
-    ctx.font = "34px sans-serif";
-    ctx.textAlign = "left";
-    ctx.fillText("Nombre", headerX, 92);
-    ctx.textAlign = "right";
-    ctx.fillText(clientName, W - 54, 92);
-    ctx.font = "30px sans-serif";
-    ctx.textAlign = "left";
-    ctx.fillText("ID", headerX, 146);
-    ctx.textAlign = "right";
-    ctx.fillText(String(c.id || l.clientId || "—"), W - 54, 146);
+      y += 6;
+      ctx.strokeStyle = "#d1d5db"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(54, y); ctx.lineTo(W - 54, y); ctx.stroke();
+      y += 54;
 
-    let y = 258;
-    for(const [k, v] of group1){
-      ctx.fillStyle = "#222222"; ctx.font = "31px sans-serif"; ctx.textAlign = "left";
-      ctx.fillText(k, 54, y);
-      ctx.fillStyle = "#111111"; ctx.font = "33px sans-serif"; ctx.textAlign = "right";
-      ctx.fillText(v, W - 54, y);
-      y += rowH;
-    }
+      for(const [k, v] of group2){
+        ctx.fillStyle = "#222222"; ctx.font = "31px sans-serif"; ctx.textAlign = "left";
+        ctx.fillText(k, 54, y);
+        ctx.fillStyle = "#111111"; ctx.font = "33px sans-serif"; ctx.textAlign = "right";
+        ctx.fillText(v, W - 54, y);
+        y += rowH;
+      }
 
-    y += 6;
-    ctx.strokeStyle = "#d1d5db"; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(54, y); ctx.lineTo(W - 54, y); ctx.stroke();
-    y += 54;
+      y += 8;
+      ctx.strokeStyle = "#d1d5db"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(54, y); ctx.lineTo(W - 54, y); ctx.stroke();
 
-    for(const [k, v] of group2){
-      ctx.fillStyle = "#222222"; ctx.font = "31px sans-serif"; ctx.textAlign = "left";
-      ctx.fillText(k, 54, y);
-      ctx.fillStyle = "#111111"; ctx.font = "33px sans-serif"; ctx.textAlign = "right";
-      ctx.fillText(v, W - 54, y);
-      y += rowH;
-    }
+      const lastAmount = lp ? (lp.amountText || fmtSafe(lp.amountCents || 0)) : fmtSafe(0);
+      if(lp){
+        y += 68;
+        const barX = 104, barW = 5;
+        const drawMeta = (idxText, label, val) => {
+          ctx.fillStyle = "#111111"; ctx.font = "30px sans-serif"; ctx.textAlign = "left";
+          if(idxText) ctx.fillText(idxText, 54, y);
+          ctx.fillStyle = "#111111"; ctx.fillRect(barX, y - 28, barW, 36);
+          ctx.fillStyle = "#222222"; ctx.fillText(label, barX + 22, y);
+          ctx.fillStyle = "#111111"; ctx.textAlign = "right"; ctx.fillText(val, W - 54, y);
+          y += 56;
+        };
+        drawMeta("1", "Fecha del pago", String(lp.date || "—"));
+        drawMeta("", "Abono a", String(lp.applyTo || lp.type || "Solo Interés"));
+        drawMeta("", "Método de Pago", String(lp.method || "Efectivo"));
+      }
 
-    y += 8;
-    ctx.strokeStyle = "#d1d5db"; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(54, y); ctx.lineTo(W - 54, y); ctx.stroke();
-    const lastAmount = lp ? (lp.amountText || fmtSafe(lp.amountCents || 0)) : fmtSafe(0);
-    if(lp){
-      y += 68;
-      const barX = 104, barW = 5;
-      const drawMeta = (idxText, label, val) => {
-        ctx.fillStyle = "#111111"; ctx.font = "30px sans-serif"; ctx.textAlign = "left";
-        if(idxText) ctx.fillText(idxText, 54, y);
-        ctx.fillStyle = "#111111"; ctx.fillRect(barX, y - 28, barW, 36);
-        ctx.fillStyle = "#222222"; ctx.fillText(label, barX + 22, y);
-        ctx.fillStyle = "#111111"; ctx.textAlign = "right"; ctx.fillText(val, W - 54, y);
-        y += 56;
-      };
-      drawMeta("1", "Fecha del pago", String(lp.date || "—"));
-      drawMeta("", "Abono a", String(lp.applyTo || lp.type || "Solo Interés"));
-      drawMeta("", "Método de Pago", String(lp.method || "Efectivo"));
-    }
+      y += 18;
+      ctx.strokeStyle = "#111111"; ctx.lineWidth = 4;
+      ctx.strokeRect(54, y, W - 108, 108);
+      ctx.fillStyle = "#111111"; ctx.font = "32px sans-serif"; ctx.textAlign = "left";
+      ctx.fillText("Abonado", 86, y + 66);
+      ctx.font = "bold 42px sans-serif"; ctx.textAlign = "right";
+      ctx.fillText(lastAmount, W - 86, y + 68);
 
-    y += 18;
-    ctx.strokeStyle = "#111111"; ctx.lineWidth = 4;
-    ctx.strokeRect(54, y, W - 108, 108);
-    ctx.fillStyle = "#111111"; ctx.font = "32px sans-serif"; ctx.textAlign = "left";
-    ctx.fillText("Abonado", 86, y + 66);
-    ctx.font = "bold 42px sans-serif"; ctx.textAlign = "right";
-    ctx.fillText(lastAmount, W - 86, y + 68);
-
-    const jpgBlob = await new Promise((res, rej) => {
-      canvas.toBlob(b => b ? res(b) : rej(new Error("canvas.toBlob falló")), "image/jpeg", 0.92);
-    });
-    const jpgBytes = new Uint8Array(await jpgBlob.arrayBuffer());
-    const pdfBlob = buildPdfFromJpeg(jpgBytes, W, H);
-    const fileName = `recibo-${l.id || "cliente"}.pdf`;
-
-    const cap = window.Capacitor;
-    const Plugins = cap && cap.Plugins ? cap.Plugins : {};
-    const base64Pdf = await new Promise((res, rej) => {
-      const r = new FileReader();
-      r.onload = () => res(String(r.result || "").split(",")[1] || "");
-      r.onerror = () => rej(r.error || new Error("FileReader error"));
-      r.readAsDataURL(pdfBlob);
-    });
-
-    if (cap && cap.isNativePlatform && cap.isNativePlatform() && Plugins.Filesystem && Plugins.Share) {
-      await Plugins.Filesystem.writeFile({
-        path: fileName,
-        data: base64Pdf,
-        directory: "CACHE",
-        recursive: true
+      const jpgBlob = await new Promise((res, rej) => {
+        canvas.toBlob(b => b ? res(b) : rej(new Error("canvas.toBlob falló")), "image/jpeg", 0.92);
       });
-      const uriRes = await Plugins.Filesystem.getUri({
-        path: fileName,
-        directory: "CACHE"
-      });
-      await Plugins.Share.share({
-        title: fileName,
-        text: "Recibo " + clientName + " (" + (l.id || "") + ")",
-        url: uriRes.uri,
-        dialogTitle: "Imprimir o compartir recibo"
-      });
-      return;
-    }
+      const jpgBytes = new Uint8Array(await jpgBlob.arrayBuffer());
+      const pdfBlob = buildPdfFromJpeg(jpgBytes, W, H);
+      const fileName = `recibo-${l.id || "cliente"}.pdf`;
 
-    if (navigator.share && typeof File !== "undefined") {
-      const file = new File([pdfBlob], fileName, { type: "application/pdf" });
-      const can = !navigator.canShare || navigator.canShare({ files: [file] });
-      if (can) {
+      let shareReason = "";
+      const cap = window.Capacitor;
+      const Plugins = cap && cap.Plugins ? cap.Plugins : {};
+
+      if (navigator.share && typeof File !== "undefined") {
+        const file = new File([pdfBlob], fileName, { type: "application/pdf" });
+        const can = !navigator.canShare || navigator.canShare({ files: [file] });
+        if (can) {
+          try {
+            await navigator.share({ files: [file], title: fileName });
+            return;
+          } catch (e) {
+            if (e && e.name === "AbortError") return;
+            shareReason = "webShare: " + (e && e.message ? e.message : String(e));
+          }
+        } else {
+          shareReason = "canShare=false";
+        }
+      } else {
+        shareReason = "navigator.share no disponible";
+      }
+
+      if (cap && cap.isNativePlatform && cap.isNativePlatform() && Plugins.Share && Plugins.Filesystem) {
         try {
-          await navigator.share({ files: [file], title: fileName });
+          const base64Pdf = await new Promise((res, rej) => {
+            const r = new FileReader();
+            r.onload = () => res(String(r.result || "").split(",")[1] || "");
+            r.onerror = () => rej(r.error || new Error("FileReader error"));
+            r.readAsDataURL(pdfBlob);
+          });
+          await Plugins.Share.share({
+            title: fileName,
+            text: "Recibo " + clientName + " (" + (l.id || "") + ")",
+            url: await (async () => {
+        await Plugins.Filesystem.writeFile({ path: fileName, data: base64Pdf, directory: "CACHE", recursive: true });
+        const fileUri = await Plugins.Filesystem.getUri({ path: fileName, directory: "CACHE" });
+        return fileUri.uri;
+      })(),
+            dialogTitle: "Compartir o guardar PDF"
+          });
           return;
         } catch (e) {
-          if (e && e.name === "AbortError") return;
+          shareReason += " | CapShare: " + (e && e.message ? e.message : String(e));
         }
       }
-    }
 
-    const blobUrl = URL.createObjectURL(pdfBlob);
-    const a = document.createElement("a");
-    a.href = blobUrl;
-    a.download = fileName;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(blobUrl), 8000);
-  } catch (err) {
-    alert("Error al generar PDF: " + (err && err.message ? err.message : err));
-  }
-};
-window.print = window.printReceiptNow;
+      const blobUrl = URL.createObjectURL(pdfBlob);
+      const a = document.createElement("a");
+      a.href = blobUrl;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 8000);
+      console.log("PDF generado: " + fileName);
+    } catch (err) {
+      alert("Error al generar PDF: " + (err && err.message ? err.message : err));
+    }
+  };
+  window.print = window.printReceiptNow;
+})();
