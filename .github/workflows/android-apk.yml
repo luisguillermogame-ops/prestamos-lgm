@@ -32,7 +32,8 @@ jobs:
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleDebug -Dorg.gradle.java.home=$JAVA_HOME
+
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
