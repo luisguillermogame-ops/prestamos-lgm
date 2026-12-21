@@ -216,22 +216,45 @@
       const fileName = `recibo-${l.id || "cliente"}.pdf`;
 
       let shareReason = "";
-      if(navigator.share && typeof File !== "undefined"){
+      const cap = window.Capacitor;
+      const Plugins = cap && cap.Plugins ? cap.Plugins : {};
+
+      if (navigator.share && typeof File !== "undefined") {
         const file = new File([pdfBlob], fileName, { type: "application/pdf" });
         const can = !navigator.canShare || navigator.canShare({ files: [file] });
-        if(can){
-          try{
+        if (can) {
+          try {
             await navigator.share({ files: [file], title: fileName });
             return;
-          }catch(e){
-            if(e && e.name === "AbortError") return;
-            shareReason = (e && e.message) ? e.message : String(e);
+          } catch (e) {
+            if (e && e.name === "AbortError") return;
+            shareReason = "webShare: " + (e && e.message ? e.message : String(e));
           }
-        }else{
+        } else {
           shareReason = "canShare=false";
         }
-      }else{
+      } else {
         shareReason = "navigator.share no disponible";
+      }
+
+      if (cap && cap.isNativePlatform && cap.isNativePlatform() && Plugins.Share) {
+        try {
+          const base64Pdf = await new Promise((res, rej) => {
+            const r = new FileReader();
+            r.onload = () => res(String(r.result || "").split(",")[1] || "");
+            r.onerror = () => rej(r.error || new Error("FileReader error"));
+            r.readAsDataURL(pdfBlob);
+          });
+          await Plugins.Share.share({
+            title: fileName,
+            text: "Recibo " + clientName + " (" + (l.id || "") + ")",
+            url: "data:application/pdf;base64," + base64Pdf,
+            dialogTitle: "Compartir o guardar PDF"
+          });
+          return;
+        } catch (e) {
+          shareReason += " | CapShare: " + (e && e.message ? e.message : String(e));
+        }
       }
 
       const blobUrl = URL.createObjectURL(pdfBlob);
@@ -243,7 +266,7 @@
       a.remove();
       setTimeout(() => URL.revokeObjectURL(blobUrl), 8000);
       alert("PDF generado (" + fileName + "). Motivo sin menú share: " + (shareReason || "fallback") + ". Revisa Descargas o WhatsApp.");
-    }catch(err){
+    } catch (err) {
       alert("Error al generar PDF: " + (err && err.message ? err.message : err));
     }
   };
