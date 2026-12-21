@@ -1,17 +1,4 @@
 (function(){
-  function loadImg(url){
-    return new Promise((resolve) => {
-      if(!url) return resolve(null);
-      const img = new Image();
-      if(!url.startsWith("data:") && !url.startsWith("blob:")){
-        img.crossOrigin = "anonymous";
-      }
-      img.onload = () => resolve(img);
-      img.onerror = () => resolve(null);
-      img.src = url;
-    });
-  }
-
   function buildPdfFromJpeg(bytes, w, h){
     const ptW = 595.28, ptH = Math.max(420, (h / w) * ptW);
     const enc = new TextEncoder(), chunks = [], offsets = [0];
@@ -42,25 +29,6 @@
     return new Blob([out], { type: "application/pdf" });
   }
 
-  function blobToBase64(blob){
-    return new Promise((resolve, reject) => {
-      const r = new FileReader();
-      r.onload = () => resolve(String(r.result || "").split(",")[1] || "");
-      r.onerror = () => reject(r.error || new Error("FileReader failed"));
-      r.readAsDataURL(blob);
-    });
-  }
-
-  function rrect(ctx, x, y, w, h, r){
-    ctx.beginPath();
-    ctx.moveTo(x+r, y);
-    ctx.arcTo(x+w, y, x+w, y+h, r);
-    ctx.arcTo(x+w, y+h, x, y+h, r);
-    ctx.arcTo(x, y+h, x, y, r);
-    ctx.arcTo(x, y, x+w, y, r);
-    ctx.closePath();
-  }
-
   function findDbFromStorage(){
     if(window.db && Array.isArray(window.db.loans)) return window.db;
     try{
@@ -79,6 +47,13 @@
       }
     }catch(_){}
     return { loans: [], clients: [], company: "PRÉSTAMOS LGM" };
+  }
+
+  function parseMoneyToCents(txt){
+    if(!txt) return null;
+    const clean = String(txt).replace(/[^\d.-]/g, "");
+    const n = Number(clean);
+    return Number.isFinite(n) ? Math.round(n * 100) : null;
   }
 
   function parseDomFallback(){
@@ -102,20 +77,11 @@
         clientId: "",
         rate: rateMatch ? rateMatch[1].replace("%","").trim() : "0",
         principalText: capMatch ? capMatch[1].trim() : "—",
-        paidText: "—",
         balanceText: balMatch ? balMatch[1].trim() : "—",
         payments: lastAmtMatch ? [{ date: lastDateMatch ? lastDateMatch[1] : "", method: "Efectivo", applyTo: "Capital / Interés", amountText: lastAmtMatch[1] }] : []
       },
-      client: { first: clientName, last: "", id: "", photos: {} },
-      company: "PRÉSTAMOS LGM"
+      client: { first: clientName, last: "", id: "" }
     };
-  }
-
-  function parseMoneyToCents(txt){
-    if(!txt) return null;
-    const clean = String(txt).replace(/[^\d.-]/g, "");
-    const n = Number(clean);
-    return Number.isFinite(n) ? Math.round(n * 100) : null;
   }
 
   window.printReceiptNow = async function(){
@@ -127,18 +93,16 @@
       const clients = Array.isArray(dbRef.clients) ? dbRef.clients : [];
       let l = loans.find(x => String(x.id) === String(loanId)) || loans[0] || null;
       let c = l ? (clients.find(x => String(x.id) === String(l.clientId)) || {}) : {};
-      let companyName = dbRef.company || "PRÉSTAMOS LGM";
 
       if(!l){
         const fb = parseDomFallback();
         l = fb.loan;
         c = fb.client;
-        companyName = fb.company;
       }
 
       const payments = Array.isArray(l.payments) ? l.payments : [];
       const lp = payments[payments.length - 1] || null;
-      const fmtSafe = v => (typeof fmt === "function") ? fmt(v || 0) : ("RD$" + Number((v || 0)/100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+      const fmtSafe = v => (typeof fmt === "function") ? fmt(v || 0) : ("$" + Number((v || 0)/100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
       const clientName = `${c.first || ""} ${c.last || ""}`.trim() || "Cliente";
 
       const principalCents = l.principalCents != null ? Number(l.principalCents) : parseMoneyToCents(l.principalText);
@@ -148,10 +112,6 @@
       const capitalDueCents = l.remainingCapitalCents != null ? Number(l.remainingCapitalCents) : (principalCents != null ? Math.max(0, principalCents - paidCents) : null);
       const pendingInterestCents = l.pendingInterestCents != null ? Number(l.pendingInterestCents) : Math.max(0, interestCents);
       const totalBalanceCents = l.totalBalanceCents != null ? Number(l.totalBalanceCents) : ((capitalDueCents != null) ? (capitalDueCents + pendingInterestCents) : parseMoneyToCents(l.balanceText));
-
-      const logoImg = await loadImg("assets/lgm-prestamos.png");
-      const photoUrl = (c.photos && (c.photos.profile || c.photos.front)) || c.photo || "";
-      const photoImg = await loadImg(photoUrl);
 
       const group1 = [
         ["ID del crédito", String(l.id || "—")],
@@ -175,8 +135,8 @@
         ["Saldo total", totalBalanceCents != null ? fmtSafe(totalBalanceCents) : (l.balanceText || "—")]
       ];
 
-      const W = 794, rowH = 46;
-      const H = 190 + group1.length * rowH + 40 + group2.length * rowH + (lp ? 175 : 45) + 145;
+      const W = 794, rowH = 54;
+      const H = 220 + group1.length * rowH + 46 + group2.length * rowH + (lp ? 210 : 50) + 160;
       const canvas = document.createElement("canvas");
       canvas.width = W; canvas.height = H;
       const ctx = canvas.getContext("2d");
@@ -185,131 +145,104 @@
       ctx.fillRect(0, 0, W, H);
 
       ctx.fillStyle = "#111111";
+      ctx.font = "34px sans-serif";
+      ctx.textAlign = "left";
+      ctx.fillText("Nombre", 54, 92);
+      ctx.textAlign = "right";
+      ctx.fillText(clientName, W - 54, 92);
+
       ctx.font = "30px sans-serif";
       ctx.textAlign = "left";
-      ctx.fillText("Nombre", 48, 76);
+      ctx.fillText("ID", 54, 146);
       ctx.textAlign = "right";
-      ctx.fillText(clientName, W - 48, 76);
+      ctx.fillText(String(c.id || l.clientId || "—"), W - 54, 146);
 
-      ctx.font = "26px sans-serif";
-      ctx.textAlign = "left";
-      ctx.fillText("ID", 48, 122);
-      ctx.textAlign = "right";
-      ctx.fillText(String(c.id || l.clientId || "—"), W - 48, 122);
-
-      if(logoImg || photoImg){
-        let hx = 48;
-        if(logoImg){
-          try{
-            ctx.save(); ctx.beginPath(); ctx.arc(hx + 28, 166, 28, 0, Math.PI*2); ctx.clip();
-            ctx.drawImage(logoImg, hx, 138, 56, 56); ctx.restore();
-            hx += 70;
-          }catch(_){}
-        }
-        ctx.fillStyle = "#555555"; ctx.font = "bold 20px sans-serif"; ctx.textAlign = "left";
-        ctx.fillText(companyName, hx, 173);
-        if(photoImg){
-          try{
-            ctx.save(); rrect(ctx, W - 116, 134, 68, 74, 10); ctx.clip();
-            ctx.drawImage(photoImg, W - 116, 134, 68, 74); ctx.restore();
-          }catch(_){}
-        }
-      }
-
-      let y = 248;
+      let y = 258;
       for(const [k, v] of group1){
-        ctx.fillStyle = "#222222"; ctx.font = "27px sans-serif"; ctx.textAlign = "left";
-        ctx.fillText(k, 48, y);
-        ctx.fillStyle = "#111111"; ctx.font = "28px sans-serif"; ctx.textAlign = "right";
-        ctx.fillText(v, W - 48, y);
-        y += rowH;
-      }
-
-      y += 4;
-      ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.moveTo(48, y); ctx.lineTo(W - 48, y); ctx.stroke();
-      y += 44;
-
-      for(const [k, v] of group2){
-        ctx.fillStyle = "#222222"; ctx.font = "27px sans-serif"; ctx.textAlign = "left";
-        ctx.fillText(k, 48, y);
-        ctx.fillStyle = "#111111"; ctx.font = "28px sans-serif"; ctx.textAlign = "right";
-        ctx.fillText(v, W - 48, y);
+        ctx.fillStyle = "#222222"; ctx.font = "31px sans-serif"; ctx.textAlign = "left";
+        ctx.fillText(k, 54, y);
+        ctx.fillStyle = "#111111"; ctx.font = "33px sans-serif"; ctx.textAlign = "right";
+        ctx.fillText(v, W - 54, y);
         y += rowH;
       }
 
       y += 6;
-      ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.moveTo(48, y); ctx.lineTo(W - 48, y); ctx.stroke();
+      ctx.strokeStyle = "#d1d5db"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(54, y); ctx.lineTo(W - 54, y); ctx.stroke();
+      y += 54;
+
+      for(const [k, v] of group2){
+        ctx.fillStyle = "#222222"; ctx.font = "31px sans-serif"; ctx.textAlign = "left";
+        ctx.fillText(k, 54, y);
+        ctx.fillStyle = "#111111"; ctx.font = "33px sans-serif"; ctx.textAlign = "right";
+        ctx.fillText(v, W - 54, y);
+        y += rowH;
+      }
+
+      y += 8;
+      ctx.strokeStyle = "#d1d5db"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(54, y); ctx.lineTo(W - 54, y); ctx.stroke();
 
       const lastAmount = lp ? (lp.amountText || fmtSafe(lp.amountCents || 0)) : fmtSafe(0);
       if(lp){
-        y += 56;
-        const barX = 88, barW = 4;
+        y += 68;
+        const barX = 104, barW = 5;
         const drawMeta = (idxText, label, val) => {
-          ctx.fillStyle = "#111111"; ctx.font = "26px sans-serif"; ctx.textAlign = "left";
-          if(idxText) ctx.fillText(idxText, 48, y);
-          ctx.fillStyle = "#d4af37"; ctx.fillRect(barX, y - 24, barW, 30);
-          ctx.fillStyle = "#222222"; ctx.fillText(label, barX + 18, y);
-          ctx.fillStyle = "#111111"; ctx.textAlign = "right"; ctx.fillText(val, W - 48, y);
-          y += 46;
+          ctx.fillStyle = "#111111"; ctx.font = "30px sans-serif"; ctx.textAlign = "left";
+          if(idxText) ctx.fillText(idxText, 54, y);
+          ctx.fillStyle = "#111111"; ctx.fillRect(barX, y - 28, barW, 36);
+          ctx.fillStyle = "#222222"; ctx.fillText(label, barX + 22, y);
+          ctx.fillStyle = "#111111"; ctx.textAlign = "right"; ctx.fillText(val, W - 54, y);
+          y += 56;
         };
         drawMeta("1", "Fecha del pago", String(lp.date || "—"));
-        drawMeta("", "Abono a", String(lp.applyTo || lp.type || "Capital / Interés"));
+        drawMeta("", "Abono a", String(lp.applyTo || lp.type || "Solo Interés"));
         drawMeta("", "Método de Pago", String(lp.method || "Efectivo"));
       }
 
-      y += 14;
-      ctx.strokeStyle = "#111111"; ctx.lineWidth = 3;
-      ctx.strokeRect(48, y, W - 96, 86);
-      ctx.fillStyle = "#111111"; ctx.font = "28px sans-serif"; ctx.textAlign = "left";
-      ctx.fillText("Abonado", 76, y + 54);
-      ctx.font = "bold 34px sans-serif"; ctx.textAlign = "right";
-      ctx.fillText(lastAmount, W - 76, y + 55);
+      y += 18;
+      ctx.strokeStyle = "#111111"; ctx.lineWidth = 4;
+      ctx.strokeRect(54, y, W - 108, 108);
+      ctx.fillStyle = "#111111"; ctx.font = "32px sans-serif"; ctx.textAlign = "left";
+      ctx.fillText("Abonado", 86, y + 66);
+      ctx.font = "bold 42px sans-serif"; ctx.textAlign = "right";
+      ctx.fillText(lastAmount, W - 86, y + 68);
 
       const jpgBlob = await new Promise((res, rej) => {
         canvas.toBlob(b => b ? res(b) : rej(new Error("canvas.toBlob falló")), "image/jpeg", 0.92);
       });
       const jpgBytes = new Uint8Array(await jpgBlob.arrayBuffer());
       const pdfBlob = buildPdfFromJpeg(jpgBytes, W, H);
-      const base64Pdf = await blobToBase64(pdfBlob);
       const fileName = `recibo-${l.id || "cliente"}.pdf`;
 
-      const cap = window.Capacitor;
-      const Plugins = cap && cap.Plugins ? cap.Plugins : {};
-
+      let shareReason = "";
       if(navigator.share && typeof File !== "undefined"){
         const file = new File([pdfBlob], fileName, { type: "application/pdf" });
-        try{
-          if(!navigator.canShare || navigator.canShare({ files: [file] })){
+        const can = !navigator.canShare || navigator.canShare({ files: [file] });
+        if(can){
+          try{
             await navigator.share({ files: [file], title: fileName });
             return;
+          }catch(e){
+            if(e && e.name === "AbortError") return;
+            shareReason = (e && e.message) ? e.message : String(e);
           }
-        }catch(e){
-          if(e && e.name === "AbortError") return;
+        }else{
+          shareReason = "canShare=false";
         }
+      }else{
+        shareReason = "navigator.share no disponible";
       }
 
-      if(cap && cap.isNativePlatform && cap.isNativePlatform() && Plugins.Share){
-        try{
-          await Plugins.Share.share({
-            title: fileName,
-            text: `Recibo ${clientName} (${l.id || ""})`,
-            url: "data:application/pdf;base64," + base64Pdf,
-            dialogTitle: "Compartir o guardar PDF"
-          });
-          return;
-        }catch(_){}
-      }
-
-      const dataUrl = "data:application/pdf;base64," + base64Pdf;
+      const blobUrl = URL.createObjectURL(pdfBlob);
       const a = document.createElement("a");
-      a.href = dataUrl;
+      a.href = blobUrl;
       a.download = fileName;
       document.body.appendChild(a);
       a.click();
       a.remove();
-      alert("PDF listo (" + fileName + "). Si no se abrió, usa el botón WhatsApp o revisa Descargas.");
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 8000);
+      alert("PDF generado (" + fileName + "). Motivo sin menú share: " + (shareReason || "fallback") + ". Revisa Descargas o WhatsApp.");
     }catch(err){
       alert("Error al generar PDF: " + (err && err.message ? err.message : err));
     }
