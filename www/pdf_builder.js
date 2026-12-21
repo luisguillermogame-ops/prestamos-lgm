@@ -104,11 +104,18 @@
         principalText: capMatch ? capMatch[1].trim() : "—",
         paidText: "—",
         balanceText: balMatch ? balMatch[1].trim() : "—",
-        payments: lastAmtMatch ? [{ date: lastDateMatch ? lastDateMatch[1] : "", method: "Efectivo", amountText: lastAmtMatch[1] }] : []
+        payments: lastAmtMatch ? [{ date: lastDateMatch ? lastDateMatch[1] : "", method: "Efectivo", applyTo: "Capital / Interés", amountText: lastAmtMatch[1] }] : []
       },
       client: { first: clientName, last: "", id: "", photos: {} },
       company: "PRÉSTAMOS LGM"
     };
+  }
+
+  function parseMoneyToCents(txt){
+    if(!txt) return null;
+    const clean = String(txt).replace(/[^\d.-]/g, "");
+    const n = Number(clean);
+    return Number.isFinite(n) ? Math.round(n * 100) : null;
   }
 
   window.printReceiptNow = async function(){
@@ -131,31 +138,45 @@
 
       const payments = Array.isArray(l.payments) ? l.payments : [];
       const lp = payments[payments.length - 1] || null;
-      const fmtSafe = v => (typeof fmt === "function") ? fmt(v || 0) : ("RD$" + Number((v || 0)/100).toFixed(2));
+      const fmtSafe = v => (typeof fmt === "function") ? fmt(v || 0) : ("RD$" + Number((v || 0)/100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
       const clientName = `${c.first || ""} ${c.last || ""}`.trim() || "Cliente";
+
+      const principalCents = l.principalCents != null ? Number(l.principalCents) : parseMoneyToCents(l.principalText);
+      const interestCents = l.interestCents != null ? Number(l.interestCents) : 0;
+      const totalWithInterestCents = (principalCents != null) ? (principalCents + interestCents) : null;
+      const paidCents = l.paidCents != null ? Number(l.paidCents) : payments.reduce((a,b) => a + (Number(b.amountCents) || 0), 0);
+      const capitalDueCents = l.remainingCapitalCents != null ? Number(l.remainingCapitalCents) : (principalCents != null ? Math.max(0, principalCents - paidCents) : null);
+      const pendingInterestCents = l.pendingInterestCents != null ? Number(l.pendingInterestCents) : Math.max(0, interestCents);
+      const totalBalanceCents = l.totalBalanceCents != null ? Number(l.totalBalanceCents) : ((capitalDueCents != null) ? (capitalDueCents + pendingInterestCents) : parseMoneyToCents(l.balanceText));
 
       const logoImg = await loadImg("assets/lgm-prestamos.png");
       const photoUrl = (c.photos && (c.photos.profile || c.photos.front)) || c.photo || "";
       const photoImg = await loadImg(photoUrl);
 
-      const rows = [
-        ["ID del crédito", String(l.id || "")],
+      const group1 = [
+        ["ID del crédito", String(l.id || "—")],
         ["Fecha del crédito", String(l.startDate || l.date || "—")],
         ["Próxima cuota", String(l.nextDueDate || "—")],
         ["Vencimiento", String(l.dueDate || "—")],
         ["Cuotas vencidas", String(l.overdueCount ?? "0")],
-        ["Interés", `${l.rate ?? 0}%`],
-        ["Total intereses", l.interestCents != null ? fmtSafe(l.interestCents) : "—"],
+        ["Interés", `${Number(l.rate ?? 0).toFixed(1)} %`],
+        ["Total intereses", interestCents != null ? fmtSafe(interestCents) : "—"],
         ["Cuotas pagadas", `${payments.length}/${l.installments || payments.length || 1}`],
         ["Frecuencia", String(l.frequency || "—")],
         ["Valor cuota", l.installmentCents != null ? fmtSafe(l.installmentCents) : (l.principalText || "—")],
-        ["Total prestado", l.principalCents != null ? fmtSafe(l.principalCents) : (l.principalText || "—")],
-        ["Total abonado", l.paidCents != null ? fmtSafe(l.paidCents) : (l.paidText || "—")],
-        ["Saldo pendiente", l.remainingCapitalCents != null ? fmtSafe(l.remainingCapitalCents) : (l.balanceText || "—")]
+        ["Total prestado", principalCents != null ? fmtSafe(principalCents) : (l.principalText || "—")],
+        ["Prestado + intereses", totalWithInterestCents != null ? fmtSafe(totalWithInterestCents) : "—"],
+        ["Total abonado", l.paidText || (paidCents != null ? fmtSafe(paidCents) : "—")]
       ];
 
-      const W = 794, rowH = 44;
-      const H = 290 + rows.length * rowH + (lp ? 130 : 40) + 120;
+      const group2 = [
+        ["Deuda a capital", capitalDueCents != null ? fmtSafe(capitalDueCents) : "—"],
+        ["Interés pendiente", pendingInterestCents != null ? fmtSafe(pendingInterestCents) : "—"],
+        ["Saldo total", totalBalanceCents != null ? fmtSafe(totalBalanceCents) : (l.balanceText || "—")]
+      ];
+
+      const W = 794, rowH = 46;
+      const H = 190 + group1.length * rowH + 40 + group2.length * rowH + (lp ? 175 : 45) + 145;
       const canvas = document.createElement("canvas");
       canvas.width = W; canvas.height = H;
       const ctx = canvas.getContext("2d");
@@ -164,75 +185,90 @@
       ctx.fillRect(0, 0, W, H);
 
       ctx.fillStyle = "#111111";
-      ctx.font = "bold 28px sans-serif";
-      ctx.fillText("Nombre", 48, 72);
-      ctx.textAlign = "right";
-      ctx.fillText(clientName, W - 48, 72);
+      ctx.font = "30px sans-serif";
       ctx.textAlign = "left";
-
-      ctx.font = "24px sans-serif";
-      ctx.fillStyle = "#444444";
-      ctx.fillText("ID", 48, 112);
+      ctx.fillText("Nombre", 48, 76);
       ctx.textAlign = "right";
-      ctx.fillText(String(c.id || l.clientId || ""), W - 48, 112);
+      ctx.fillText(clientName, W - 48, 76);
+
+      ctx.font = "26px sans-serif";
       ctx.textAlign = "left";
+      ctx.fillText("ID", 48, 122);
+      ctx.textAlign = "right";
+      ctx.fillText(String(c.id || l.clientId || "—"), W - 48, 122);
 
-      if(logoImg){
-        try{
-          ctx.save(); ctx.beginPath(); ctx.arc(92, 184, 42, 0, Math.PI*2); ctx.clip();
-          ctx.drawImage(logoImg, 50, 142, 84, 84); ctx.restore();
-        }catch(_){}
-      }
-      ctx.fillStyle = "#111111"; ctx.font = "bold 24px sans-serif";
-      ctx.fillText(companyName, 152, 176);
-      ctx.fillStyle = "#666666"; ctx.font = "20px sans-serif";
-      ctx.fillText("Comprobante de crédito", 152, 208);
-
-      if(photoImg){
-        try{
-          ctx.save(); rrect(ctx, W - 142, 134, 94, 104, 12); ctx.clip();
-          ctx.drawImage(photoImg, W - 142, 134, 94, 104); ctx.restore();
-          ctx.strokeStyle = "#d4af37"; ctx.lineWidth = 3;
-          rrect(ctx, W - 142, 134, 94, 104, 12); ctx.stroke();
-        }catch(_){}
+      if(logoImg || photoImg){
+        let hx = 48;
+        if(logoImg){
+          try{
+            ctx.save(); ctx.beginPath(); ctx.arc(hx + 28, 166, 28, 0, Math.PI*2); ctx.clip();
+            ctx.drawImage(logoImg, hx, 138, 56, 56); ctx.restore();
+            hx += 70;
+          }catch(_){}
+        }
+        ctx.fillStyle = "#555555"; ctx.font = "bold 20px sans-serif"; ctx.textAlign = "left";
+        ctx.fillText(companyName, hx, 173);
+        if(photoImg){
+          try{
+            ctx.save(); rrect(ctx, W - 116, 134, 68, 74, 10); ctx.clip();
+            ctx.drawImage(photoImg, W - 116, 134, 68, 74); ctx.restore();
+          }catch(_){}
+        }
       }
 
-      let y = 278;
-      ctx.strokeStyle = "#e5e7eb"; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.moveTo(48, y-22); ctx.lineTo(W-48, y-22); ctx.stroke();
-
-      for(const [k, v] of rows){
-        ctx.fillStyle = "#555555"; ctx.font = "24px sans-serif"; ctx.textAlign = "left";
-        ctx.fillText(k, 48, y + 14);
-        ctx.fillStyle = "#111111";
-        ctx.font = (k === "Saldo pendiente") ? "bold 25px sans-serif" : "25px sans-serif";
-        ctx.textAlign = "right";
-        ctx.fillText(v, W - 48, y + 14);
+      let y = 248;
+      for(const [k, v] of group1){
+        ctx.fillStyle = "#222222"; ctx.font = "27px sans-serif"; ctx.textAlign = "left";
+        ctx.fillText(k, 48, y);
+        ctx.fillStyle = "#111111"; ctx.font = "28px sans-serif"; ctx.textAlign = "right";
+        ctx.fillText(v, W - 48, y);
         y += rowH;
       }
 
-      const lastAmount = lp ? (lp.amountText || fmtSafe(lp.amountCents || 0)) : fmtSafe(0);
-      if(lp){
-        ctx.strokeStyle = "#cbd5e1";
-        ctx.beginPath(); ctx.moveTo(48, y+8); ctx.lineTo(W-48, y+8); ctx.stroke();
-        y += 46;
-        ctx.fillStyle = "#111111"; ctx.font = "23px sans-serif"; ctx.textAlign = "left";
-        ctx.fillText("1  |  Fecha del pago", 48, y);
-        ctx.textAlign = "right"; ctx.fillText(String(lp.date || ""), W - 48, y);
-        y += 40;
-        ctx.textAlign = "left"; ctx.fillText("   |  Método de Pago", 48, y);
-        ctx.textAlign = "right"; ctx.fillText(String(lp.method || "Efectivo"), W - 48, y);
-        y += 28;
+      y += 4;
+      ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(48, y); ctx.lineTo(W - 48, y); ctx.stroke();
+      y += 44;
+
+      for(const [k, v] of group2){
+        ctx.fillStyle = "#222222"; ctx.font = "27px sans-serif"; ctx.textAlign = "left";
+        ctx.fillText(k, 48, y);
+        ctx.fillStyle = "#111111"; ctx.font = "28px sans-serif"; ctx.textAlign = "right";
+        ctx.fillText(v, W - 48, y);
+        y += rowH;
       }
 
+      y += 6;
+      ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(48, y); ctx.lineTo(W - 48, y); ctx.stroke();
+
+      const lastAmount = lp ? (lp.amountText || fmtSafe(lp.amountCents || 0)) : fmtSafe(0);
+      if(lp){
+        y += 56;
+        const barX = 88, barW = 4;
+        const drawMeta = (idxText, label, val) => {
+          ctx.fillStyle = "#111111"; ctx.font = "26px sans-serif"; ctx.textAlign = "left";
+          if(idxText) ctx.fillText(idxText, 48, y);
+          ctx.fillStyle = "#d4af37"; ctx.fillRect(barX, y - 24, barW, 30);
+          ctx.fillStyle = "#222222"; ctx.fillText(label, barX + 18, y);
+          ctx.fillStyle = "#111111"; ctx.textAlign = "right"; ctx.fillText(val, W - 48, y);
+          y += 46;
+        };
+        drawMeta("1", "Fecha del pago", String(lp.date || "—"));
+        drawMeta("", "Abono a", String(lp.applyTo || lp.type || "Capital / Interés"));
+        drawMeta("", "Método de Pago", String(lp.method || "Efectivo"));
+      }
+
+      y += 14;
       ctx.strokeStyle = "#111111"; ctx.lineWidth = 3;
-      ctx.strokeRect(48, y + 16, W - 96, 76);
-      ctx.fillStyle = "#111111"; ctx.font = "bold 28px sans-serif"; ctx.textAlign = "left";
-      ctx.fillText("Abonado", 72, y + 64);
-      ctx.textAlign = "right"; ctx.fillText(lastAmount, W - 72, y + 64);
+      ctx.strokeRect(48, y, W - 96, 86);
+      ctx.fillStyle = "#111111"; ctx.font = "28px sans-serif"; ctx.textAlign = "left";
+      ctx.fillText("Abonado", 76, y + 54);
+      ctx.font = "bold 34px sans-serif"; ctx.textAlign = "right";
+      ctx.fillText(lastAmount, W - 76, y + 55);
 
       const jpgBlob = await new Promise((res, rej) => {
-        canvas.toBlob(b => b ? res(b) : rej(new Error("canvas.toBlob falló")), "image/jpeg", 0.90);
+        canvas.toBlob(b => b ? res(b) : rej(new Error("canvas.toBlob falló")), "image/jpeg", 0.92);
       });
       const jpgBytes = new Uint8Array(await jpgBlob.arrayBuffer());
       const pdfBlob = buildPdfFromJpeg(jpgBytes, W, H);
