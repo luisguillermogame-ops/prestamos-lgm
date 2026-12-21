@@ -174,7 +174,7 @@
       <section id="view-map" class="view"><h2>Mapa de Cobros</h2><div class="card" id="mapList"></div></section>
       <section id="view-receipt" class="view">
         <h2>Recibo PDF</h2>
-        <div class="card no-print"><select id="receiptLoanSelect" onchange="renderReceipt()"></select><button class="btn" onclick="window.printReceiptNow()">Imprimir / PDF</button><button class="btn-sec" onclick="shareReceiptWA()">WhatsApp</button></div>
+        <div class="card no-print"><select id="receiptLoanSelect" onchange="renderReceipt(this.value)"></select><button class="btn" onclick="window.printReceiptNow()">Imprimir / PDF</button><button class="btn-sec" onclick="shareReceiptWA()">WhatsApp</button></div>
         <div class="card" id="receiptPreview"></div>
       </section>
       <section id="view-settings" class="view">
